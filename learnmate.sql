@@ -108,6 +108,9 @@ CREATE TABLE `assignment_submissions` (
   `user_id` int(11) NOT NULL,
   `submission_date` timestamp NOT NULL DEFAULT current_timestamp(),
   `grade` decimal(5,2) DEFAULT NULL,
+  `file_path` varchar(255) DEFAULT NULL,
+  `student_note` text DEFAULT NULL,
+  `teacher_feedback` text DEFAULT NULL,
   `feedback` text DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
@@ -115,22 +118,22 @@ CREATE TABLE `assignment_submissions` (
 -- Dumping data for table `assignment_submissions`
 --
 
-INSERT INTO `assignment_submissions` (`submission_id`, `assignment_id`, `user_id`, `submission_date`, `grade`, `feedback`) VALUES
-(1, 12, 25, '2026-01-09 13:08:49', 90.00, 'File: /LearnMate/uploads/assignments/assign_25_12_1767964129.pdf\nTeacher feedback: Good'),
-(2, 11, 25, '2026-01-09 13:09:03', 86.00, 'File: /LearnMate/uploads/assignments/assign_25_11_1767964143.pdf\nTeacher feedback: Good'),
-(3, 10, 25, '2026-01-09 13:09:13', 88.00, 'File: /LearnMate/uploads/assignments/assign_25_10_1767964153.pdf\nTeacher feedback: Good'),
-(4, 9, 25, '2026-01-09 13:09:25', 95.00, 'File: /LearnMate/uploads/assignments/assign_25_9_1767964165.pdf\nTeacher feedback: Good'),
-(5, 16, 32, '2026-01-13 02:46:37', 80.00, 'File: /LearnMate/uploads/assignments/assign_32_16_1768272397.pdf'),
-(6, 15, 32, '2026-01-13 02:46:48', 80.00, 'File: /LearnMate/uploads/assignments/assign_32_15_1768272408.pdf'),
-(7, 13, 32, '2026-01-13 02:46:57', 80.00, 'File: /LearnMate/uploads/assignments/assign_32_13_1768272417.pdf'),
-(8, 12, 32, '2026-01-13 13:47:48', 86.00, 'File: /LearnMate/uploads/assignments/assign_32_12_1768312068.pdf'),
-(9, 9, 32, '2026-01-13 13:50:38', 82.00, 'Note: Done\nFile: /LearnMate/uploads/assignments/assign_32_9_1768312238.pdf'),
-(10, 10, 32, '2026-01-13 13:50:49', 80.00, 'File: /LearnMate/uploads/assignments/assign_32_10_1768312249.pdf'),
-(11, 11, 32, '2026-01-13 13:51:04', 90.00, 'File: /LearnMate/uploads/assignments/assign_32_11_1768312264.pdf\nTeacher feedback: Nice'),
-(12, 16, 34, '2026-01-30 03:41:32', 78.00, 'File: /LearnMate/uploads/assignments/assign_34_16_1769744492.pdf'),
-(13, 15, 34, '2026-01-30 03:41:42', 88.00, 'File: /LearnMate/uploads/assignments/assign_34_15_1769744502.pdf'),
-(14, 14, 34, '2026-01-30 03:41:52', 80.00, 'File: /LearnMate/uploads/assignments/assign_34_14_1769744512.pdf'),
-(15, 13, 34, '2026-01-30 03:42:06', 90.00, 'File: /LearnMate/uploads/assignments/assign_34_13_1769744526.pdf');
+INSERT INTO `assignment_submissions` (`submission_id`, `assignment_id`, `user_id`, `submission_date`, `grade`, `file_path`, `student_note`, `teacher_feedback`, `feedback`) VALUES
+(1, 12, 25, '2026-01-09 13:08:49', 90.00, 'uploads/assignments/assign_25_12_1767964129.pdf', NULL, 'Good', 'File: uploads/assignments/assign_25_12_1767964129.pdf\nTeacher feedback: Good'),
+(2, 11, 25, '2026-01-09 13:09:03', 86.00, 'uploads/assignments/assign_25_11_1767964143.pdf', NULL, 'Good', 'File: uploads/assignments/assign_25_11_1767964143.pdf\nTeacher feedback: Good'),
+(3, 10, 25, '2026-01-09 13:09:13', 88.00, 'uploads/assignments/assign_25_10_1767964153.pdf', NULL, 'Good', 'File: uploads/assignments/assign_25_10_1767964153.pdf\nTeacher feedback: Good'),
+(4, 9, 25, '2026-01-09 13:09:25', 95.00, 'uploads/assignments/assign_25_9_1767964165.pdf', NULL, 'Good', 'File: uploads/assignments/assign_25_9_1767964165.pdf\nTeacher feedback: Good'),
+(5, 16, 32, '2026-01-13 02:46:37', 80.00, 'uploads/assignments/assign_32_16_1768272397.pdf', NULL, NULL, 'File: uploads/assignments/assign_32_16_1768272397.pdf'),
+(6, 15, 32, '2026-01-13 02:46:48', 80.00, 'uploads/assignments/assign_32_15_1768272408.pdf', NULL, NULL, 'File: uploads/assignments/assign_32_15_1768272408.pdf'),
+(7, 13, 32, '2026-01-13 02:46:57', 80.00, 'uploads/assignments/assign_32_13_1768272417.pdf', NULL, NULL, 'File: uploads/assignments/assign_32_13_1768272417.pdf'),
+(8, 12, 32, '2026-01-13 13:47:48', 86.00, 'uploads/assignments/assign_32_12_1768312068.pdf', NULL, NULL, 'File: uploads/assignments/assign_32_12_1768312068.pdf'),
+(9, 9, 32, '2026-01-13 13:50:38', 82.00, 'uploads/assignments/assign_32_9_1768312238.pdf', 'Done', NULL, 'Note: Done\nFile: uploads/assignments/assign_32_9_1768312238.pdf'),
+(10, 10, 32, '2026-01-13 13:50:49', 80.00, 'uploads/assignments/assign_32_10_1768312249.pdf', NULL, NULL, 'File: uploads/assignments/assign_32_10_1768312249.pdf'),
+(11, 11, 32, '2026-01-13 13:51:04', 90.00, 'uploads/assignments/assign_32_11_1768312264.pdf', NULL, 'Nice', 'File: uploads/assignments/assign_32_11_1768312264.pdf\nTeacher feedback: Nice'),
+(12, 16, 34, '2026-01-30 03:41:32', 78.00, 'uploads/assignments/assign_34_16_1769744492.pdf', NULL, NULL, 'File: uploads/assignments/assign_34_16_1769744492.pdf'),
+(13, 15, 34, '2026-01-30 03:41:42', 88.00, 'uploads/assignments/assign_34_15_1769744502.pdf', NULL, NULL, 'File: uploads/assignments/assign_34_15_1769744502.pdf'),
+(14, 14, 34, '2026-01-30 03:41:52', 80.00, 'uploads/assignments/assign_34_14_1769744512.pdf', NULL, NULL, 'File: uploads/assignments/assign_34_14_1769744512.pdf'),
+(15, 13, 34, '2026-01-30 03:42:06', 90.00, 'uploads/assignments/assign_34_13_1769744526.pdf', NULL, NULL, 'File: uploads/assignments/assign_34_13_1769744526.pdf');
 
 -- --------------------------------------------------------
 
@@ -151,9 +154,9 @@ CREATE TABLE `certificates` (
 --
 
 INSERT INTO `certificates` (`certificate_id`, `user_id`, `class_id`, `issue_date`, `certificate_url`) VALUES
-(1, 25, 3, '2026-01-09 13:05:15', '/LearnMate/uploads/certificates/cert_25_3_1767963915.txt'),
-(2, 32, 3, '2026-01-13 13:57:41', '/LearnMate/uploads/certificates/cert_32_3_1768312661.txt'),
-(3, 34, 4, '2026-01-30 03:43:20', '/LearnMate/uploads/certificates/cert_34_4_1769744600.txt');
+(1, 25, 3, '2026-01-09 13:05:15', 'uploads/certificates/cert_25_3_1767963915.txt'),
+(2, 32, 3, '2026-01-13 13:57:41', 'uploads/certificates/cert_32_3_1768312661.txt'),
+(3, 34, 4, '2026-01-30 03:43:20', 'uploads/certificates/cert_34_4_1769744600.txt');
 
 -- --------------------------------------------------------
 
@@ -195,7 +198,7 @@ CREATE TABLE `contact` (
   `contact_name` varchar(255) NOT NULL,
   `contact_email` varchar(255) DEFAULT NULL,
   `contact_phone` varchar(20) DEFAULT NULL,
-  `subject` enum('family','friend','colleague','emergency') NOT NULL,
+  `subject` varchar(50) NOT NULL DEFAULT 'general',
   `message` varchar(255) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
@@ -274,7 +277,7 @@ CREATE TABLE `enrollments` (
   `class_id` int(11) NOT NULL,
   `enrollment_date` timestamp NOT NULL DEFAULT current_timestamp(),
   `transaction_screenshot` varchar(255) NOT NULL,
-  `transaction_status` varchar(50) DEFAULT NULL
+  `transaction_status` enum('pending','approved','rejected') NOT NULL DEFAULT 'pending'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 --
@@ -282,62 +285,62 @@ CREATE TABLE `enrollments` (
 --
 
 INSERT INTO `enrollments` (`enrollment_id`, `user_id`, `class_id`, `enrollment_date`, `transaction_screenshot`, `transaction_status`) VALUES
-(1, 6, 1, '2026-01-09 12:32:22', 'uploads/tx/u6_c1.png', 'Approved'),
-(2, 7, 1, '2026-01-09 12:32:22', 'uploads/tx/u7_c1.png', 'Approved'),
-(3, 8, 1, '2026-01-09 12:32:22', 'uploads/tx/u8_c1.png', 'Approved'),
-(4, 11, 1, '2026-01-09 12:32:22', 'uploads/tx/u11_c1.png', 'Approved'),
-(5, 12, 1, '2026-01-09 12:32:22', 'uploads/tx/u12_c1.png', 'Approved'),
-(6, 13, 1, '2026-01-09 12:32:22', 'uploads/tx/u13_c1.png', 'Approved'),
-(7, 14, 1, '2026-01-09 12:32:22', 'uploads/tx/u14_c1.png', 'Approved'),
-(8, 6, 2, '2026-01-09 12:32:22', 'uploads/tx/u6_c2.png', 'Approved'),
-(9, 7, 2, '2026-01-09 12:32:22', 'uploads/tx/u7_c2.png', 'Approved'),
-(10, 8, 2, '2026-01-09 12:32:22', 'uploads/tx/u8_c2.png', 'Approved'),
-(11, 9, 2, '2026-01-09 12:32:22', 'uploads/tx/u9_c2.png', 'Approved'),
-(12, 10, 2, '2026-01-09 12:32:22', 'uploads/tx/u10_c2.png', 'Approved'),
-(13, 11, 2, '2026-01-09 12:32:22', 'uploads/tx/u11_c2.png', 'Approved'),
-(14, 19, 2, '2026-01-09 12:32:22', 'uploads/tx/u19_c2.png', 'Approved'),
-(15, 27, 2, '2026-01-09 12:32:22', 'uploads/tx/u27_c2.png', 'Approved'),
-(16, 28, 2, '2026-01-09 12:32:22', 'uploads/tx/u28_c2.png', 'Approved'),
-(17, 29, 2, '2026-01-09 12:32:22', 'uploads/tx/u29_c2.png', 'Approved'),
-(18, 30, 2, '2026-01-09 12:32:22', 'uploads/tx/u30_c2.png', 'Approved'),
-(19, 15, 3, '2026-01-09 12:32:22', 'uploads/tx/u15_c3.png', 'Approved'),
-(20, 16, 3, '2026-01-09 12:32:22', 'uploads/tx/u16_c3.png', 'Approved'),
-(21, 17, 3, '2026-01-09 12:32:22', 'uploads/tx/u17_c3.png', 'Approved'),
-(22, 18, 3, '2026-01-09 12:32:22', 'uploads/tx/u18_c3.png', 'Approved'),
-(23, 19, 3, '2026-01-09 12:32:22', 'uploads/tx/u19_c3.png', 'Approved'),
-(24, 20, 3, '2026-01-09 12:32:22', 'uploads/tx/u20_c3.png', 'Approved'),
-(25, 21, 3, '2026-01-09 12:32:22', 'uploads/tx/u21_c3.png', 'Approved'),
-(26, 22, 3, '2026-01-09 12:32:22', 'uploads/tx/u22_c3.png', 'Approved'),
-(27, 23, 3, '2026-01-09 12:32:22', 'uploads/tx/u23_c3.png', 'Approved'),
-(28, 24, 3, '2026-01-09 12:32:22', 'uploads/tx/u24_c3.png', 'Approved'),
-(29, 25, 3, '2026-01-09 12:32:22', 'uploads/tx/u25_c3.png', 'Approved'),
-(30, 26, 3, '2026-01-09 12:32:22', 'uploads/tx/u26_c3.png', 'Approved'),
-(31, 27, 3, '2026-01-09 12:32:22', 'uploads/tx/u27_c3.png', 'Approved'),
-(32, 28, 3, '2026-01-09 12:32:22', 'uploads/tx/u28_c3.png', 'Approved'),
-(33, 29, 3, '2026-01-09 12:32:22', 'uploads/tx/u29_c3.png', 'Approved'),
-(34, 30, 3, '2026-01-09 12:32:22', 'uploads/tx/u30_c3.png', 'Approved'),
-(35, 20, 4, '2026-01-09 12:32:22', 'uploads/tx/u20_c4.png', 'Approved'),
-(36, 21, 4, '2026-01-09 12:32:22', 'uploads/tx/u21_c4.png', 'Approved'),
-(37, 22, 4, '2026-01-09 12:32:22', 'uploads/tx/u22_c4.png', 'Approved'),
-(38, 23, 4, '2026-01-09 12:32:22', 'uploads/tx/u23_c4.png', 'Approved'),
-(39, 24, 4, '2026-01-09 12:32:22', 'uploads/tx/u24_c4.png', 'Approved'),
-(40, 25, 4, '2026-01-09 12:32:22', 'uploads/tx/u25_c4.png', 'Approved'),
-(41, 26, 4, '2026-01-09 12:32:22', 'uploads/tx/u26_c4.png', 'Approved'),
-(42, 27, 4, '2026-01-09 12:32:22', 'uploads/tx/u27_c4.png', 'Approved'),
-(43, 28, 4, '2026-01-09 12:32:22', 'uploads/tx/u28_c4.png', 'Approved'),
-(44, 29, 4, '2026-01-09 12:32:22', 'uploads/tx/u29_c4.png', 'Approved'),
-(45, 30, 4, '2026-01-09 12:32:22', 'uploads/tx/u30_c4.png', 'Approved'),
-(46, 6, 5, '2026-01-09 12:32:22', 'uploads/tx/u6_c5.png', 'Approved'),
-(47, 7, 5, '2026-01-09 12:32:22', 'uploads/tx/u7_c5.png', 'Approved'),
-(48, 8, 5, '2026-01-09 12:32:22', 'uploads/tx/u8_c5.png', 'Approved'),
-(49, 9, 5, '2026-01-09 12:32:22', 'uploads/tx/u9_c5.png', 'Approved'),
-(50, 10, 5, '2026-01-09 12:32:22', 'uploads/tx/u10_c5.png', 'Approved'),
-(51, 11, 5, '2026-01-09 12:32:22', 'uploads/tx/u11_c5.png', 'Approved'),
-(52, 30, 5, '2026-01-09 12:32:22', 'uploads/tx/u30_c5.png', 'Approved'),
-(53, 32, 4, '2026-01-13 02:44:43', '/LearnMate/uploads/transactions/txn_32_4_1768272283.png', 'Approved'),
-(54, 32, 3, '2026-01-13 13:43:25', '/LearnMate/uploads/transactions/txn_32_3_1768311805.png', 'Approved'),
-(55, 32, 1, '2026-01-14 02:57:03', '/LearnMate/uploads/transactions/txn_32_1_1768359423.png', 'approved'),
-(56, 34, 4, '2026-01-30 03:35:21', '/LearnMate/uploads/transactions/txn_34_4_1769744121.jpg', 'approved');
+(1, 6, 1, '2026-01-09 12:32:22', 'uploads/transactions/u6_c1.png', 'approved'),
+(2, 7, 1, '2026-01-09 12:32:22', 'uploads/transactions/u7_c1.png', 'approved'),
+(3, 8, 1, '2026-01-09 12:32:22', 'uploads/transactions/u8_c1.png', 'approved'),
+(4, 11, 1, '2026-01-09 12:32:22', 'uploads/transactions/u11_c1.png', 'approved'),
+(5, 12, 1, '2026-01-09 12:32:22', 'uploads/transactions/u12_c1.png', 'approved'),
+(6, 13, 1, '2026-01-09 12:32:22', 'uploads/transactions/u13_c1.png', 'approved'),
+(7, 14, 1, '2026-01-09 12:32:22', 'uploads/transactions/u14_c1.png', 'approved'),
+(8, 6, 2, '2026-01-09 12:32:22', 'uploads/transactions/u6_c2.png', 'approved'),
+(9, 7, 2, '2026-01-09 12:32:22', 'uploads/transactions/u7_c2.png', 'approved'),
+(10, 8, 2, '2026-01-09 12:32:22', 'uploads/transactions/u8_c2.png', 'approved'),
+(11, 9, 2, '2026-01-09 12:32:22', 'uploads/transactions/u9_c2.png', 'approved'),
+(12, 10, 2, '2026-01-09 12:32:22', 'uploads/transactions/u10_c2.png', 'approved'),
+(13, 11, 2, '2026-01-09 12:32:22', 'uploads/transactions/u11_c2.png', 'approved'),
+(14, 19, 2, '2026-01-09 12:32:22', 'uploads/transactions/u19_c2.png', 'approved'),
+(15, 27, 2, '2026-01-09 12:32:22', 'uploads/transactions/u27_c2.png', 'approved'),
+(16, 28, 2, '2026-01-09 12:32:22', 'uploads/transactions/u28_c2.png', 'approved'),
+(17, 29, 2, '2026-01-09 12:32:22', 'uploads/transactions/u29_c2.png', 'approved'),
+(18, 30, 2, '2026-01-09 12:32:22', 'uploads/transactions/u30_c2.png', 'approved'),
+(19, 15, 3, '2026-01-09 12:32:22', 'uploads/transactions/u15_c3.png', 'approved'),
+(20, 16, 3, '2026-01-09 12:32:22', 'uploads/transactions/u16_c3.png', 'approved'),
+(21, 17, 3, '2026-01-09 12:32:22', 'uploads/transactions/u17_c3.png', 'approved'),
+(22, 18, 3, '2026-01-09 12:32:22', 'uploads/transactions/u18_c3.png', 'approved'),
+(23, 19, 3, '2026-01-09 12:32:22', 'uploads/transactions/u19_c3.png', 'approved'),
+(24, 20, 3, '2026-01-09 12:32:22', 'uploads/transactions/u20_c3.png', 'approved'),
+(25, 21, 3, '2026-01-09 12:32:22', 'uploads/transactions/u21_c3.png', 'approved'),
+(26, 22, 3, '2026-01-09 12:32:22', 'uploads/transactions/u22_c3.png', 'approved'),
+(27, 23, 3, '2026-01-09 12:32:22', 'uploads/transactions/u23_c3.png', 'approved'),
+(28, 24, 3, '2026-01-09 12:32:22', 'uploads/transactions/u24_c3.png', 'approved'),
+(29, 25, 3, '2026-01-09 12:32:22', 'uploads/transactions/u25_c3.png', 'approved'),
+(30, 26, 3, '2026-01-09 12:32:22', 'uploads/transactions/u26_c3.png', 'approved'),
+(31, 27, 3, '2026-01-09 12:32:22', 'uploads/transactions/u27_c3.png', 'approved'),
+(32, 28, 3, '2026-01-09 12:32:22', 'uploads/transactions/u28_c3.png', 'approved'),
+(33, 29, 3, '2026-01-09 12:32:22', 'uploads/transactions/u29_c3.png', 'approved'),
+(34, 30, 3, '2026-01-09 12:32:22', 'uploads/transactions/u30_c3.png', 'approved'),
+(35, 20, 4, '2026-01-09 12:32:22', 'uploads/transactions/u20_c4.png', 'approved'),
+(36, 21, 4, '2026-01-09 12:32:22', 'uploads/transactions/u21_c4.png', 'approved'),
+(37, 22, 4, '2026-01-09 12:32:22', 'uploads/transactions/u22_c4.png', 'approved'),
+(38, 23, 4, '2026-01-09 12:32:22', 'uploads/transactions/u23_c4.png', 'approved'),
+(39, 24, 4, '2026-01-09 12:32:22', 'uploads/transactions/u24_c4.png', 'approved'),
+(40, 25, 4, '2026-01-09 12:32:22', 'uploads/transactions/u25_c4.png', 'approved'),
+(41, 26, 4, '2026-01-09 12:32:22', 'uploads/transactions/u26_c4.png', 'approved'),
+(42, 27, 4, '2026-01-09 12:32:22', 'uploads/transactions/u27_c4.png', 'approved'),
+(43, 28, 4, '2026-01-09 12:32:22', 'uploads/transactions/u28_c4.png', 'approved'),
+(44, 29, 4, '2026-01-09 12:32:22', 'uploads/transactions/u29_c4.png', 'approved'),
+(45, 30, 4, '2026-01-09 12:32:22', 'uploads/transactions/u30_c4.png', 'approved'),
+(46, 6, 5, '2026-01-09 12:32:22', 'uploads/transactions/u6_c5.png', 'approved'),
+(47, 7, 5, '2026-01-09 12:32:22', 'uploads/transactions/u7_c5.png', 'approved'),
+(48, 8, 5, '2026-01-09 12:32:22', 'uploads/transactions/u8_c5.png', 'approved'),
+(49, 9, 5, '2026-01-09 12:32:22', 'uploads/transactions/u9_c5.png', 'approved'),
+(50, 10, 5, '2026-01-09 12:32:22', 'uploads/transactions/u10_c5.png', 'approved'),
+(51, 11, 5, '2026-01-09 12:32:22', 'uploads/transactions/u11_c5.png', 'approved'),
+(52, 30, 5, '2026-01-09 12:32:22', 'uploads/transactions/u30_c5.png', 'approved'),
+(53, 32, 4, '2026-01-13 02:44:43', 'uploads/transactions/txn_32_4_1768272283.png', 'approved'),
+(54, 32, 3, '2026-01-13 13:43:25', 'uploads/transactions/txn_32_3_1768311805.png', 'approved'),
+(55, 32, 1, '2026-01-14 02:57:03', 'uploads/transactions/txn_32_1_1768359423.png', 'approved'),
+(56, 34, 4, '2026-01-30 03:35:21', 'uploads/transactions/txn_34_4_1769744121.jpg', 'approved');
 
 -- --------------------------------------------------------
 
@@ -691,14 +694,14 @@ INSERT INTO `quiz_answers` (`answer_id`, `question_id`, `answer_text`, `is_corre
 (22, 11, 'False', 0),
 (23, 12, 'getElementById()', 1),
 (24, 12, 'querySelectorAll()', 0),
-(25, 11, 'True', 1),
-(26, 11, 'False', 0),
-(27, 12, 'p-4', 1),
-(28, 12, 'm-2', 0),
-(29, 13, 'True', 1),
-(30, 13, 'False', 0),
-(31, 14, 'flex-', 1),
-(32, 14, 'grid-', 0),
+(25, 13, 'True', 1),
+(26, 13, 'False', 0),
+(27, 14, 'p-4', 1),
+(28, 14, 'm-2', 0),
+(29, 15, 'True', 1),
+(30, 15, 'False', 0),
+(31, 16, 'flex-', 1),
+(32, 16, 'grid-', 0),
 (33, 17, 'True', 1),
 (34, 17, 'False', 0),
 (35, 18, 'Use consistent font sizes and enough line-height', 1),
@@ -798,7 +801,21 @@ CREATE TABLE `quiz_submissions` (
   `quiz_id` int(11) NOT NULL,
   `user_id` int(11) NOT NULL,
   `submission_date` timestamp NOT NULL DEFAULT current_timestamp(),
-  `score` decimal(5,2) DEFAULT NULL
+  `score` decimal(5,2) DEFAULT NULL,
+  `short_answers` text DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `lesson_progress`
+--
+
+CREATE TABLE `lesson_progress` (
+  `progress_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `lesson_id` int(11) NOT NULL,
+  `completed_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 --
@@ -838,10 +855,10 @@ INSERT INTO `users` (`user_id`, `full_name`, `email`, `password`, `role`, `phone
 (7, 'Aung Aung', 'aungaung1@student.com', '$2y$10$1usbCh7GSPBnXxYKDeBUM.fxnurGgbcb0f0Xko0QHqFoc3UA91Ww.', 'student', '0951111111', '2026-01-09 12:16:02'),
 (8, 'Kyaw Kyaw', 'kyawkyaw2@student.com', '$2y$10$1usbCh7GSPBnXxYKDeBUM.fxnurGgbcb0f0Xko0QHqFoc3UA91Ww.', 'student', '0951111112', '2026-01-09 12:16:02'),
 (9, 'Mg Mg', 'mgmg3@student.com', '$2y$10$1usbCh7GSPBnXxYKDeBUM.fxnurGgbcb0f0Xko0QHqFoc3UA91Ww.', 'student', '0951111113', '2026-01-09 12:16:02'),
-(10, 'Hla Hla', 'hlahla4@student.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi$2y$10$1usbCh7GSPBnXxYKDeBUM.fxnurGgbcb0f0Xko0QHqFoc3UA91Ww.$2y$10$1usbCh7GSPBnXxYKDeBUM.fxnurGgbcb0f0Xko0QHqFoc3UA91Ww.', 'student', '0951111114', '2026-01-09 12:16:02'),
-(11, 'Su Su', 'susu5@student.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi$2y$10$1usbCh7GSPBnXxYKDeBUM.fxnurGgbcb0f0Xko0QHqFoc3UA91Ww.', 'student', '0951111115', '2026-01-09 12:16:02'),
-(12, 'Moe Moe', 'moemoe6@student.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi$2y$10$1usbCh7GSPBnXxYKDeBUM.fxnurGgbcb0f0Xko0QHqFoc3UA91Ww.', 'student', '0951111116', '2026-01-09 12:16:02'),
-(13, 'Thazin', 'thazin7@student.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi$2y$10$1usbCh7GSPBnXxYKDeBUM.fxnurGgbcb0f0Xko0QHqFoc3UA91Ww.', 'student', '0951111117', '2026-01-09 12:16:02'),
+(10, 'Hla Hla', 'hlahla4@student.com', '$2y$10$L8Gc9UCIFydNHRrJQExumuCtUb3HXuaOQk3rcGcGA2OWGnNB/NWwi', 'student', '0951111114', '2026-01-09 12:16:02'),
+(11, 'Su Su', 'susu5@student.com', '$2y$10$L8Gc9UCIFydNHRrJQExumuCtUb3HXuaOQk3rcGcGA2OWGnNB/NWwi', 'student', '0951111115', '2026-01-09 12:16:02'),
+(12, 'Moe Moe', 'moemoe6@student.com', '$2y$10$L8Gc9UCIFydNHRrJQExumuCtUb3HXuaOQk3rcGcGA2OWGnNB/NWwi', 'student', '0951111116', '2026-01-09 12:16:02'),
+(13, 'Thazin', 'thazin7@student.com', '$2y$10$L8Gc9UCIFydNHRrJQExumuCtUb3HXuaOQk3rcGcGA2OWGnNB/NWwi', 'student', '0951111117', '2026-01-09 12:16:02'),
 (14, 'May Myat', 'maymyat8@student.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'student', '0951111118', '2026-01-09 12:16:02'),
 (15, 'Nyein Nyein', 'nyein9@student.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'student', '0951111119', '2026-01-09 12:16:02'),
 (16, 'Ei Ei', 'eiei10@student.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'student', '0951111120', '2026-01-09 12:16:02'),
@@ -888,6 +905,7 @@ ALTER TABLE `assignments`
 --
 ALTER TABLE `assignment_submissions`
   ADD PRIMARY KEY (`submission_id`),
+  ADD UNIQUE KEY `uq_assignment_user` (`assignment_id`,`user_id`),
   ADD KEY `assignment_id` (`assignment_id`),
   ADD KEY `user_id` (`user_id`);
 
@@ -896,6 +914,7 @@ ALTER TABLE `assignment_submissions`
 --
 ALTER TABLE `certificates`
   ADD PRIMARY KEY (`certificate_id`),
+  ADD UNIQUE KEY `uq_certificate_user_class` (`user_id`,`class_id`),
   ADD KEY `user_id` (`user_id`),
   ADD KEY `class_id` (`class_id`);
 
@@ -926,6 +945,7 @@ ALTER TABLE `conversations`
 --
 ALTER TABLE `enrollments`
   ADD PRIMARY KEY (`enrollment_id`),
+  ADD UNIQUE KEY `uq_enrollment_user_class` (`user_id`,`class_id`),
   ADD KEY `user_id` (`user_id`),
   ADD KEY `class_id` (`class_id`);
 
@@ -995,8 +1015,17 @@ ALTER TABLE `quiz_questions`
 --
 ALTER TABLE `quiz_submissions`
   ADD PRIMARY KEY (`submission_id`),
+  ADD UNIQUE KEY `uq_quiz_user` (`quiz_id`,`user_id`),
   ADD KEY `quiz_id` (`quiz_id`),
   ADD KEY `user_id` (`user_id`);
+
+--
+-- Indexes for table `lesson_progress`
+--
+ALTER TABLE `lesson_progress`
+  ADD PRIMARY KEY (`progress_id`),
+  ADD UNIQUE KEY `uq_user_lesson` (`user_id`,`lesson_id`),
+  ADD KEY `lesson_id` (`lesson_id`);
 
 --
 -- Indexes for table `users`
@@ -1112,6 +1141,12 @@ ALTER TABLE `quiz_submissions`
   MODIFY `submission_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
+-- AUTO_INCREMENT for table `lesson_progress`
+--
+ALTER TABLE `lesson_progress`
+  MODIFY `progress_id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `users`
 --
 ALTER TABLE `users`
@@ -1125,114 +1160,121 @@ ALTER TABLE `users`
 -- Constraints for table `announcements`
 --
 ALTER TABLE `announcements`
-  ADD CONSTRAINT `announcements_ibfk_1` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`),
-  ADD CONSTRAINT `announcements_ibfk_2` FOREIGN KEY (`posted_by`) REFERENCES `users` (`user_id`);
+  ADD CONSTRAINT `announcements_ibfk_1` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `announcements_ibfk_2` FOREIGN KEY (`posted_by`) REFERENCES `users` (`user_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `assignments`
 --
 ALTER TABLE `assignments`
-  ADD CONSTRAINT `assignments_ibfk_1` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`);
+  ADD CONSTRAINT `assignments_ibfk_1` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `assignment_submissions`
 --
 ALTER TABLE `assignment_submissions`
-  ADD CONSTRAINT `assignment_submissions_ibfk_1` FOREIGN KEY (`assignment_id`) REFERENCES `assignments` (`assignment_id`),
-  ADD CONSTRAINT `assignment_submissions_ibfk_2` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`);
+  ADD CONSTRAINT `assignment_submissions_ibfk_1` FOREIGN KEY (`assignment_id`) REFERENCES `assignments` (`assignment_id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `assignment_submissions_ibfk_2` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `certificates`
 --
 ALTER TABLE `certificates`
-  ADD CONSTRAINT `certificates_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`),
-  ADD CONSTRAINT `certificates_ibfk_2` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`);
+  ADD CONSTRAINT `certificates_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `certificates_ibfk_2` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `classes`
 --
 ALTER TABLE `classes`
-  ADD CONSTRAINT `classes_ibfk_1` FOREIGN KEY (`main_teacher_id`) REFERENCES `users` (`user_id`);
+  ADD CONSTRAINT `classes_ibfk_1` FOREIGN KEY (`main_teacher_id`) REFERENCES `users` (`user_id`) ON DELETE RESTRICT;
 
 --
 -- Constraints for table `contact`
 --
 ALTER TABLE `contact`
-  ADD CONSTRAINT `contact_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`);
+  ADD CONSTRAINT `contact_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `conversations`
 --
 ALTER TABLE `conversations`
-  ADD CONSTRAINT `conversations_ibfk_1` FOREIGN KEY (`user1_id`) REFERENCES `users` (`user_id`),
-  ADD CONSTRAINT `conversations_ibfk_2` FOREIGN KEY (`user2_id`) REFERENCES `users` (`user_id`);
+  ADD CONSTRAINT `conversations_ibfk_1` FOREIGN KEY (`user1_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `conversations_ibfk_2` FOREIGN KEY (`user2_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `enrollments`
 --
 ALTER TABLE `enrollments`
-  ADD CONSTRAINT `enrollments_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`),
-  ADD CONSTRAINT `enrollments_ibfk_2` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`);
+  ADD CONSTRAINT `enrollments_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `enrollments_ibfk_2` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `feedback`
 --
 ALTER TABLE `feedback`
-  ADD CONSTRAINT `feedback_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`),
-  ADD CONSTRAINT `feedback_ibfk_2` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`);
+  ADD CONSTRAINT `feedback_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `feedback_ibfk_2` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `learning_materials`
 --
 ALTER TABLE `learning_materials`
-  ADD CONSTRAINT `learning_materials_ibfk_1` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`),
-  ADD CONSTRAINT `learning_materials_ibfk_2` FOREIGN KEY (`uploaded_by`) REFERENCES `users` (`user_id`);
+  ADD CONSTRAINT `learning_materials_ibfk_1` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `learning_materials_ibfk_2` FOREIGN KEY (`uploaded_by`) REFERENCES `users` (`user_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `lessons`
 --
 ALTER TABLE `lessons`
-  ADD CONSTRAINT `lessons_ibfk_1` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`),
-  ADD CONSTRAINT `lessons_ibfk_2` FOREIGN KEY (`created_by`) REFERENCES `users` (`user_id`);
+  ADD CONSTRAINT `lessons_ibfk_1` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `lessons_ibfk_2` FOREIGN KEY (`created_by`) REFERENCES `users` (`user_id`) ON DELETE CASCADE;
+
+--
+-- Constraints for table `lesson_progress`
+--
+ALTER TABLE `lesson_progress`
+  ADD CONSTRAINT `lesson_progress_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `lesson_progress_ibfk_2` FOREIGN KEY (`lesson_id`) REFERENCES `lessons` (`lesson_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `messages`
 --
 ALTER TABLE `messages`
-  ADD CONSTRAINT `messages_ibfk_1` FOREIGN KEY (`conversation_id`) REFERENCES `conversations` (`conversation_id`),
-  ADD CONSTRAINT `messages_ibfk_2` FOREIGN KEY (`sender_id`) REFERENCES `users` (`user_id`);
+  ADD CONSTRAINT `messages_ibfk_1` FOREIGN KEY (`conversation_id`) REFERENCES `conversations` (`conversation_id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `messages_ibfk_2` FOREIGN KEY (`sender_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `message_recipients`
 --
 ALTER TABLE `message_recipients`
-  ADD CONSTRAINT `message_recipients_ibfk_1` FOREIGN KEY (`message_id`) REFERENCES `messages` (`message_id`),
-  ADD CONSTRAINT `message_recipients_ibfk_2` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`);
+  ADD CONSTRAINT `message_recipients_ibfk_1` FOREIGN KEY (`message_id`) REFERENCES `messages` (`message_id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `message_recipients_ibfk_2` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `quizzes`
 --
 ALTER TABLE `quizzes`
-  ADD CONSTRAINT `quizzes_ibfk_1` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`);
+  ADD CONSTRAINT `quizzes_ibfk_1` FOREIGN KEY (`class_id`) REFERENCES `classes` (`class_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `quiz_answers`
 --
 ALTER TABLE `quiz_answers`
-  ADD CONSTRAINT `quiz_answers_ibfk_1` FOREIGN KEY (`question_id`) REFERENCES `quiz_questions` (`question_id`);
+  ADD CONSTRAINT `quiz_answers_ibfk_1` FOREIGN KEY (`question_id`) REFERENCES `quiz_questions` (`question_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `quiz_questions`
 --
 ALTER TABLE `quiz_questions`
-  ADD CONSTRAINT `quiz_questions_ibfk_1` FOREIGN KEY (`quiz_id`) REFERENCES `quizzes` (`quiz_id`);
+  ADD CONSTRAINT `quiz_questions_ibfk_1` FOREIGN KEY (`quiz_id`) REFERENCES `quizzes` (`quiz_id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `quiz_submissions`
 --
 ALTER TABLE `quiz_submissions`
-  ADD CONSTRAINT `quiz_submissions_ibfk_1` FOREIGN KEY (`quiz_id`) REFERENCES `quizzes` (`quiz_id`),
-  ADD CONSTRAINT `quiz_submissions_ibfk_2` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`);
+  ADD CONSTRAINT `quiz_submissions_ibfk_1` FOREIGN KEY (`quiz_id`) REFERENCES `quizzes` (`quiz_id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `quiz_submissions_ibfk_2` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE;
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

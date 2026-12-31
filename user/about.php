@@ -1,18 +1,5 @@
 <?php
-require_once __DIR__ . '/../db.php';
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-$basePath = rtrim(str_replace('\\', '/', dirname(dirname($_SERVER['SCRIPT_NAME'] ?? ''))), '/');
-if ($basePath === '/' || $basePath === '\\') $basePath = '';
-
-// sample metrics (static placeholders)
-$metrics = [
-    ['label' => 'Learners', 'value' => '120K+'],
-    ['label' => 'Expert Instructors', 'value' => '850+'],
-    ['label' => 'Average Rating', 'value' => '4.9'],
-    ['label' => 'Countries', 'value' => '75+'],
-];
+require_once __DIR__ . '/../includes/bootstrap.php';
 
 include __DIR__ . '/header.php';
 ?>
@@ -47,22 +34,22 @@ include __DIR__ . '/header.php';
         <h2 class="text-3xl md:text-4xl font-bold mb-10 text-gray-800">Our Core Values</h2>
         <div class="grid gap-8 sm:grid-cols-2 md:grid-cols-4">
             <div class="bg-white p-6 rounded-2xl shadow hover:shadow-lg transition">
-                <div class="text-indigo-600 text-3xl mb-3">🎯</div>
+                <div class="text-indigo-600 text-3xl mb-3">&#127919;</div>
                 <h3 class="text-xl font-semibold mb-2">Excellence</h3>
                 <p class="text-gray-500 text-sm">High-quality education and continuous improvement.</p>
             </div>
             <div class="bg-white p-6 rounded-2xl shadow hover:shadow-lg transition">
-                <div class="text-pink-500 text-3xl mb-3">🤝</div>
+                <div class="text-pink-500 text-3xl mb-3">&#129309;</div>
                 <h3 class="text-xl font-semibold mb-2">Integrity</h3>
                 <p class="text-gray-500 text-sm">Honesty, transparency, and ethical practice.</p>
             </div>
             <div class="bg-white p-6 rounded-2xl shadow hover:shadow-lg transition">
-                <div class="text-yellow-500 text-3xl mb-3">💡</div>
+                <div class="text-yellow-500 text-3xl mb-3">&#128161;</div>
                 <h3 class="text-xl font-semibold mb-2">Innovation</h3>
                 <p class="text-gray-500 text-sm">Embracing modern tools to enhance learning.</p>
             </div>
             <div class="bg-white p-6 rounded-2xl shadow hover:shadow-lg transition">
-                <div class="text-purple-600 text-3xl mb-3">🌱</div>
+                <div class="text-purple-600 text-3xl mb-3">&#127793;</div>
                 <h3 class="text-xl font-semibold mb-2">Community</h3>
                 <p class="text-gray-500 text-sm">Supportive environment for learners and instructors.</p>
             </div>
@@ -76,17 +63,17 @@ include __DIR__ . '/header.php';
         <h2 class="text-3xl md:text-4xl font-bold mb-10 text-gray-800">Meet Our Team</h2>
         <div class="grid gap-8 sm:grid-cols-2 md:grid-cols-3">
             <div class="bg-white shadow-lg rounded-2xl p-6">
-                <img src="../images/Founder & CEO.webp" alt="Team member" class="w-24 h-24 rounded-full mx-auto mb-4 object-cover">
+                <img src="<?php echo e($basePath . '/images/' . rawurlencode('Founder & CEO.webp')); ?>" alt="Aung Min - Founder and CEO" class="w-24 h-24 rounded-full mx-auto mb-4 object-cover">
                 <h4 class="text-indigo-600 font-semibold mb-1">Aung Min</h4>
-                <p class="text-gray-500 text-sm">Founder & CEO</p>
+                <p class="text-gray-500 text-sm">Founder &amp; CEO</p>
             </div>
             <div class="bg-white shadow-lg rounded-2xl p-6">
-                <img src="https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=400&q=80" alt="Team member" class="w-24 h-24 rounded-full mx-auto mb-4 object-cover">
+                <img src="https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=400&q=80" alt="Thandar Win - Head of Education" class="w-24 h-24 rounded-full mx-auto mb-4 object-cover">
                 <h4 class="text-indigo-600 font-semibold mb-1">Thandar Win</h4>
                 <p class="text-gray-500 text-sm">Head of Education</p>
             </div>
             <div class="bg-white shadow-lg rounded-2xl p-6">
-                <img src="../images/Lead Instructor.webp" alt="Team member" class="w-24 h-24 rounded-full mx-auto mb-4 object-cover">
+                <img src="<?php echo e($basePath . '/images/' . rawurlencode('Lead Instructor.webp')); ?>" alt="Ko Ko Lwin - Lead Instructor" class="w-24 h-24 rounded-full mx-auto mb-4 object-cover">
                 <h4 class="text-indigo-600 font-semibold mb-1">Ko Ko Lwin</h4>
                 <p class="text-gray-500 text-sm">Lead Instructor</p>
             </div>
@@ -98,7 +85,7 @@ include __DIR__ . '/header.php';
 <section class="bg-indigo-700 text-white py-16 text-center px-6">
     <h2 class="text-3xl font-bold mb-4">Join Learn Mate Today</h2>
     <p class="mb-6 text-gray-200">Start your journey with us and unlock your full potential!</p>
-    <a href="<?php echo htmlspecialchars($basePath . '/?register=open'); ?>"
+    <a href="<?php echo e($basePath . '/?register=open'); ?>"
         class="bg-white text-indigo-700 px-8 py-3 rounded-xl font-semibold hover:bg-gray-100 transition inline-block">
         Get Started
     </a>

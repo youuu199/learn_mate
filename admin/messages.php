@@ -3,75 +3,81 @@ require_once __DIR__ . '/_common.php';
 
 $pageTitle = 'Messages';
 
-$search = trim($_GET['search'] ?? '');
+$search = trim((string)($_GET['search'] ?? ''));
 $page = max(1, (int)($_GET['page'] ?? 1));
 $perPage = 10;
-$offset = ($page - 1) * $perPage;
-$message = '';
-$messageType = '';
+$loadError = '';
 
-// handle delete contact message
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delete_contact') {
+$redirectUrl = $basePath . '/admin/messages.php?' . http_build_query([
+    'search' => $search,
+    'page' => $page,
+]);
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'delete_contact') {
+    if (!verify_csrf((string)($_POST['csrf_token'] ?? ''))) {
+        set_flash('error', 'Invalid or expired security token. Please try again.');
+        redirect_to($redirectUrl);
+    }
+
     $contactId = (int)($_POST['contact_id'] ?? 0);
     if ($contactId > 0) {
         try {
-            $stmt = $pdo->prepare("DELETE FROM Contact WHERE contact_id = ?");
+            $stmt = $pdo->prepare('DELETE FROM contact WHERE contact_id = ?');
             $stmt->execute([$contactId]);
-            header('Location: ' . $basePath . '/admin/messages.php?deleted=1&search=' . urlencode($search));
-            exit;
-        } catch (PDOException $e) {
-            error_log('Admin delete contact message failed: ' . $e->getMessage());
-            $message = 'Unable to delete contact message.';
-            $messageType = 'error';
+            set_flash('success', $stmt->rowCount() > 0 ? 'Contact message deleted.' : 'Contact message not found.');
+        } catch (PDOException $ex) {
+            error_log('Admin delete contact message failed: ' . $ex->getMessage());
+            set_flash('error', 'Unable to delete contact message.');
         }
+    } else {
+        set_flash('error', 'Invalid message ID.');
     }
+    redirect_to($redirectUrl);
 }
 
-if (isset($_GET['deleted'])) {
-    $message = 'Contact message deleted.';
-    $messageType = 'success';
-}
+$flash = get_flash();
 
-// fetch latest contact messages (for quick delete)
 $messages = [];
 $totalRows = 0;
+$totalPages = 1;
 try {
     $where = '';
     $params = [];
     if ($search !== '') {
-        $where = "WHERE (c.contact_name LIKE :search_name OR c.contact_email LIKE :search_email OR c.subject LIKE :search_subject OR c.message LIKE :search_message)";
-        $params[':search_name'] = '%' . $search . '%';
-        $params[':search_email'] = '%' . $search . '%';
-        $params[':search_subject'] = '%' . $search . '%';
-        $params[':search_message'] = '%' . $search . '%';
+        $where = 'WHERE (c.contact_name LIKE :s1 OR COALESCE(c.contact_email, "") LIKE :s2 OR c.subject LIKE :s3 OR COALESCE(c.message, "") LIKE :s4)';
+        $like = '%' . $search . '%';
+        $params[':s1'] = $like;
+        $params[':s2'] = $like;
+        $params[':s3'] = $like;
+        $params[':s4'] = $like;
     }
-    $countStmt = $pdo->prepare("
-        SELECT COUNT(*)
-        FROM Contact c
-        $where
-    ");
+    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM contact c {$where}");
     foreach ($params as $key => $val) {
         $countStmt->bindValue($key, $val, PDO::PARAM_STR);
     }
     $countStmt->execute();
     $totalRows = (int)$countStmt->fetchColumn();
+    $totalPages = max(1, (int)ceil($totalRows / $perPage));
+    $page = clamp_page($page, $totalPages);
+    $offset = ($page - 1) * $perPage;
 
-    $stmt = $pdo->prepare("
-        SELECT c.contact_id, c.contact_name, c.contact_email, c.contact_phone, c.subject, c.message
-        FROM Contact c
-        $where
-        ORDER BY c.contact_id DESC
-        LIMIT :limit OFFSET :offset
-    ");
+    $stmt = $pdo->prepare(
+        "SELECT c.contact_id, c.user_id, c.contact_name, c.contact_email, c.contact_phone, c.subject, c.message
+         FROM contact c
+         {$where}
+         ORDER BY c.contact_id DESC
+         LIMIT :limit OFFSET :offset"
+    );
     foreach ($params as $key => $val) {
         $stmt->bindValue($key, $val, PDO::PARAM_STR);
     }
-    $stmt->bindValue(':limit', (int)$perPage, PDO::PARAM_INT);
-    $stmt->bindValue(':offset', (int)$offset, PDO::PARAM_INT);
+    $stmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
+    $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
     $stmt->execute();
     $messages = $stmt->fetchAll(PDO::FETCH_ASSOC);
-} catch (PDOException $e) {
-    error_log('Admin contact messages fetch failed: ' . $e->getMessage());
+} catch (PDOException $ex) {
+    error_log('Admin contact messages fetch failed: ' . $ex->getMessage());
+    $loadError = 'Unable to load contact messages right now.';
 }
 
 include __DIR__ . '/layout/header.php';
@@ -83,43 +89,39 @@ include __DIR__ . '/layout/sidebar.php';
             <h1 style="margin:0;">Contact Messages</h1>
         </div>
 
-        <?php if ($message !== ''): ?>
-            <div class="card" id="flash-msg" style="margin-bottom:14px; background:<?php echo $messageType === 'error' ? '#fef2f2' : '#ecfdf3'; ?>; color:<?php echo $messageType === 'error' ? '#b91c1c' : '#15803d'; ?>; border:1px solid <?php echo $messageType === 'error' ? '#fee2e2' : '#d1fae5'; ?>;">
-                <?php echo htmlspecialchars($message); ?>
+        <?php if ($flash): ?>
+            <div class="flash <?php echo $flash['type'] === 'success' ? 'flash-success' : 'flash-error'; ?>" data-flash>
+                <?php echo e($flash['message']); ?>
             </div>
-            <script>
-                setTimeout(function () {
-                    var el = document.getElementById('flash-msg');
-                    if (el) el.style.display = 'none';
-                }, 3000);
-            </script>
         <?php endif; ?>
 
         <div class="card" style="margin-bottom:14px;">
             <form method="get" style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap;">
                 <div style="display:flex; flex-direction:column; gap:4px; flex:1; min-width:220px;">
                     <label class="muted" style="font-size:12px;">Search messages</label>
-                    <input type="text" name="search" value="<?php echo htmlspecialchars($search); ?>" placeholder="Search by name, email, subject, or message..." style="padding:8px 10px; border:1px solid #d1d5db; border-radius:8px;">
+                    <input type="text" name="search" value="<?php echo e($search); ?>" placeholder="Search by name, email, subject, or message..." style="padding:8px 10px; border:1px solid #d1d5db; border-radius:8px;">
                 </div>
                 <div style="display:flex; gap:8px; align-items:center;">
                     <button class="button" type="submit">Filter</button>
-                    <a class="button" style="background:#6b7280;" href="<?php echo htmlspecialchars($basePath . '/admin/messages.php'); ?>">Reset</a>
+                    <a class="button" style="background:#6b7280;" href="<?php echo e($basePath . '/admin/messages.php'); ?>">Reset</a>
                 </div>
             </form>
         </div>
 
-
         <div class="card">
             <div class="row" style="margin-bottom:8px;">
                 <h3 style="margin:0;">Contact Messages</h3>
-                <span class="muted"><?php echo htmlspecialchars($totalRows); ?> total</span>
+                <span class="muted"><?php echo e($totalRows); ?> total</span>
             </div>
-            <?php if ($messages): ?>
+            <?php if ($loadError !== ''): ?>
+                <p class="muted" style="margin:0; color:#b91c1c;"><?php echo e($loadError); ?></p>
+            <?php elseif ($messages): ?>
                 <div style="overflow-x:auto;">
                     <table>
                         <thead>
                             <tr>
                                 <th>ID</th>
+                                <th>User ID</th>
                                 <th>Name</th>
                                 <th>Email</th>
                                 <th>Phone</th>
@@ -131,17 +133,19 @@ include __DIR__ . '/layout/sidebar.php';
                         <tbody>
                             <?php foreach ($messages as $m): ?>
                                 <tr>
-                                    <td><?php echo htmlspecialchars($m['contact_id']); ?></td>
-                                    <td><?php echo htmlspecialchars($m['contact_name']); ?></td>
-                                    <td><?php echo htmlspecialchars($m['contact_email']); ?></td>
-                                    <td><?php echo htmlspecialchars($m['contact_phone'] ?: '-'); ?></td>
-                                    <td><?php echo htmlspecialchars($m['subject']); ?></td>
-                                    <td><?php echo htmlspecialchars(mb_strimwidth($m['message'], 0, 80, '...')); ?></td>
-                                    <td style="display:flex; gap:6px; flex-wrap:wrap;">
-                                        <form method="post" style="margin:0;">
+                                    <td><?php echo e($m['contact_id']); ?></td>
+                                    <td><?php echo e($m['user_id']); ?></td>
+                                    <td><?php echo e($m['contact_name']); ?></td>
+                                    <td><?php echo e($m['contact_email'] ?? '-'); ?></td>
+                                    <td><?php echo e($m['contact_phone'] ?: '-'); ?></td>
+                                    <td><?php echo e($m['subject']); ?></td>
+                                    <td style="max-width:320px; white-space:pre-wrap; word-break:break-word;"><?php echo e($m['message'] ?? ''); ?></td>
+                                    <td>
+                                        <form method="post" action="<?php echo e($redirectUrl); ?>" style="margin:0;" onsubmit="return confirm('Delete this contact message?');">
+                                            <?php echo csrf_field(); ?>
                                             <input type="hidden" name="action" value="delete_contact">
                                             <input type="hidden" name="contact_id" value="<?php echo (int)$m['contact_id']; ?>">
-                                            <button type="submit" class="button" style="background:#ef4444;">Delete</button>
+                                            <button type="submit" class="button button-danger">Delete</button>
                                         </form>
                                     </td>
                                 </tr>
@@ -150,18 +154,13 @@ include __DIR__ . '/layout/sidebar.php';
                     </table>
                 </div>
                 <?php
-                    $totalPages = $perPage > 0 ? (int)ceil($totalRows / $perPage) : 1;
-                    $baseQuery = http_build_query(['search' => $search]);
+                    echo render_pagination($page, $totalPages, static function (int $p) use ($basePath, $search): string {
+                        return $basePath . '/admin/messages.php?' . http_build_query([
+                            'search' => $search,
+                            'page' => $p,
+                        ]);
+                    });
                 ?>
-                <?php if ($totalPages > 1): ?>
-                    <div style="display:flex; gap:8px; align-items:center; margin-top:10px;">
-                        <a class="button" style="background:<?php echo $page <= 1 ? '#9ca3af' : '#4f46e5'; ?>; pointer-events:<?php echo $page <= 1 ? 'none' : 'auto'; ?>;"
-                           href="<?php echo htmlspecialchars($basePath . '/admin/messages.php?' . $baseQuery . '&page=' . max(1, $page - 1)); ?>">Prev</a>
-                        <span class="muted">Page <?php echo htmlspecialchars($page); ?> of <?php echo htmlspecialchars($totalPages); ?></span>
-                        <a class="button" style="background:<?php echo $page >= $totalPages ? '#9ca3af' : '#4f46e5'; ?>; pointer-events:<?php echo $page >= $totalPages ? 'none' : 'auto'; ?>;"
-                           href="<?php echo htmlspecialchars($basePath . '/admin/messages.php?' . $baseQuery . '&page=' . min($totalPages, $page + 1)); ?>">Next</a>
-                    </div>
-                <?php endif; ?>
             <?php else: ?>
                 <p class="muted" style="margin:0;">No messages found.</p>
             <?php endif; ?>

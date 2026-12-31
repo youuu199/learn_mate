@@ -104,16 +104,17 @@ Key pages:
    - Recommended name: `learnmate`
 4. Import SQL dump:
    - phpMyAdmin -> `learnmate` -> Import -> select `learnmate.sql`
-5. Configure DB connection in `db.php`:
-   - `host`, `dbname`, `username`, `password`
-6. Open application:
+5. Configure DB connection via `.env` (copy `.env.example` to `.env`):
+   - `DB_HOST`, `DB_NAME=learnmate`, `DB_USER`, `DB_PASS`
+6. Upgrading an existing v1 database:
+   - Run `migrations/upgrade_v2.sql` in phpMyAdmin after backing up your database.
+7. Open application:
    - `http://localhost/LearnMate/`
 
 ## Database Notes
 
-- The SQL dump comment shows database name `learnmate`.
-- Current `db.php` uses `LearnMate`.
-- On case-sensitive systems, match these names exactly to avoid connection failures.
+- Database name is lowercase `learnmate` (matches both `learnmate.sql` and default `db.php`).
+- All SQL queries use lowercase table names for Linux MySQL compatibility.
 
 Core tables:
 - `users`
@@ -164,10 +165,12 @@ Ensure Apache/PHP has write permission to `uploads/`.
 ## Security/Validation Implemented
 
 - Password hashing/verification via `password_hash` and `password_verify`
-- Session-based CSRF tokens on critical POST flows
-- Basic input validation for login/registration/profile flows
-- Login rate-limiting per session key
-- MIME + size checks for uploaded files
+- Centralized bootstrap (`includes/bootstrap.php`) with hardened cookies, security headers, and DB-backed role verification
+- Session-based CSRF tokens on all state-changing POST endpoints (including logout)
+- Strict upload validation (`finfo_file()`, MIME-to-extension allowlist, image/PDF magic-byte checks, random filenames) + `uploads/.htaccess`
+- Authenticated download endpoint (`download.php`) for private receipts, assignments, materials, and certificates
+- URL scheme sanitization (`http`/`https`/local `uploads/`) and CSV formula-injection protection (`fputcsv` streaming)
+- File-backed login rate-limiting keyed by email + IP and generic login failure messages
 
 ## Known Behavior
 

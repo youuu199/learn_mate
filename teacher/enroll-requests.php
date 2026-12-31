@@ -1,100 +1,93 @@
 <?php
-require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/_common.php';
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
-$scriptName = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '');
-$basePath = rtrim(str_replace('\\', '/', dirname(dirname($scriptName))), '/');
-if ($basePath === '/' || $basePath === '\\') $basePath = '';
-
-if (empty($_SESSION['user']) || ($_SESSION['user']['role'] ?? '') !== 'teacher') {
-    header('Location: ' . $basePath . '/?forbidden=1');
-    exit;
-}
-
-$teacherId = (int)($_SESSION['user']['id'] ?? 0);
 $page = max(1, (int)($_GET['page'] ?? 1));
 $perPage = 10;
-$offset = ($page - 1) * $perPage;
 
-// handle approve/reject actions
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $decision = strtolower($_POST['decision'] ?? '');
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    $returnPage = max(1, (int)($_POST['return_page'] ?? $page));
+    $redirectUrl = $basePath . '/teacher/enroll-requests.php?page=' . $returnPage;
+
+    if (!verify_csrf((string)($_POST['csrf_token'] ?? ''))) {
+        set_flash('error', 'Invalid or expired security token. Please try again.');
+        redirect_to($redirectUrl);
+    }
+
+    $decision = strtolower((string)($_POST['decision'] ?? ''));
     $enrollmentId = (int)($_POST['enrollment_id'] ?? 0);
-    $returnPage = (int)($_POST['return_page'] ?? 1);
     $statusMap = [
         'approve' => 'approved',
         'approved' => 'approved',
         'reject' => 'rejected',
         'rejected' => 'rejected',
-        'pending' => 'pending'
+        'pending' => 'pending',
     ];
     if (isset($statusMap[$decision]) && $enrollmentId > 0) {
         try {
-            $stmt = $pdo->prepare("
-                UPDATE Enrollments e
-                JOIN Classes c ON c.class_id = e.class_id
-                SET e.transaction_status = ?
-                WHERE e.enrollment_id = ? AND c.main_teacher_id = ?
-            ");
+            $stmt = $pdo->prepare(
+                'UPDATE enrollments e
+                 JOIN classes c ON c.class_id = e.class_id
+                 SET e.transaction_status = ?
+                 WHERE e.enrollment_id = ? AND c.main_teacher_id = ?'
+            );
             $stmt->execute([$statusMap[$decision], $enrollmentId, $teacherId]);
-        } catch (PDOException $e) {
-            error_log('Teacher enrollment decision failed: ' . $e->getMessage());
+            if ($stmt->rowCount() > 0) {
+                set_flash('success', 'Enrollment status updated to ' . $statusMap[$decision] . '.');
+            } else {
+                set_flash('error', 'Enrollment not found or status unchanged.');
+            }
+        } catch (PDOException $ex) {
+            error_log('Teacher enrollment decision failed: ' . $ex->getMessage());
+            set_flash('error', 'Unable to update enrollment status.');
         }
+    } else {
+        set_flash('error', 'Invalid enrollment request.');
     }
-    header('Location: ' . $basePath . '/teacher/enroll-requests.php?page=' . urlencode($returnPage));
-    exit;
+    redirect_to($redirectUrl);
 }
 
-// pull requests (pending first, then recent)
+$flash = get_flash();
 $requests = [];
 $totalRows = 0;
-try {
-    $countStmt = $pdo->prepare("
-        SELECT COUNT(*)
-        FROM Enrollments e
-        JOIN Classes c ON c.class_id = e.class_id
-        WHERE c.main_teacher_id = ?
-    ");
-    $countStmt->execute([$teacherId]);
-    $totalRows = (int)$countStmt->fetchColumn();
+$pendingCount = 0;
+$totalPages = 1;
 
-    $stmt = $pdo->prepare("
-        SELECT
-            e.enrollment_id,
-            e.enrollment_date,
-            e.user_id,
-            e.transaction_status,
-            e.transaction_screenshot,
-            u.full_name,
-            c.class_id,
-            c.class_name,
-            c.year
-        FROM Enrollments e
-        JOIN Classes c ON c.class_id = e.class_id
-        LEFT JOIN Users u ON u.user_id = e.user_id
-        WHERE c.main_teacher_id = :teacher_id
-        ORDER BY (LOWER(COALESCE(e.transaction_status, 'pending')) = 'pending') DESC,
-                 e.enrollment_date DESC,
-                 e.enrollment_id DESC
-        LIMIT :limit OFFSET :offset
-    ");
+try {
+    $countStmt = $pdo->prepare(
+        "SELECT
+            COUNT(*) AS total,
+            COALESCE(SUM(LOWER(COALESCE(e.transaction_status, 'pending')) = 'pending'), 0) AS pending
+         FROM enrollments e
+         JOIN classes c ON c.class_id = e.class_id
+         WHERE c.main_teacher_id = ?"
+    );
+    $countStmt->execute([$teacherId]);
+    $counts = $countStmt->fetch(PDO::FETCH_ASSOC);
+    $totalRows = (int)($counts['total'] ?? 0);
+    $pendingCount = (int)($counts['pending'] ?? 0);
+    $totalPages = max(1, (int)ceil($totalRows / $perPage));
+    $page = clamp_page($page, $totalPages);
+    $offset = ($page - 1) * $perPage;
+
+    $stmt = $pdo->prepare(
+        "SELECT e.enrollment_id, e.enrollment_date, e.user_id, e.transaction_status,
+                e.transaction_screenshot, u.full_name, c.class_id, c.class_name, c.year
+         FROM enrollments e
+         JOIN classes c ON c.class_id = e.class_id
+         LEFT JOIN users u ON u.user_id = e.user_id
+         WHERE c.main_teacher_id = :teacher_id
+         ORDER BY (LOWER(COALESCE(e.transaction_status, 'pending')) = 'pending') DESC,
+                  e.enrollment_date DESC,
+                  e.enrollment_id DESC
+         LIMIT :limit OFFSET :offset"
+    );
     $stmt->bindValue(':teacher_id', $teacherId, PDO::PARAM_INT);
-    $stmt->bindValue(':limit', (int)$perPage, PDO::PARAM_INT);
-    $stmt->bindValue(':offset', (int)$offset, PDO::PARAM_INT);
+    $stmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
+    $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
     $stmt->execute();
     $requests = $stmt->fetchAll(PDO::FETCH_ASSOC);
-} catch (PDOException $e) {
-    error_log('Teacher enrollment requests fetch failed: ' . $e->getMessage());
-}
-
-// counts for badge
-$pendingCount = 0;
-foreach ($requests as $req) {
-    $status = strtolower($req['transaction_status'] ?? 'pending');
-    if ($status === 'pending') $pendingCount++;
+} catch (PDOException $ex) {
+    error_log('Teacher enrollment requests fetch failed: ' . $ex->getMessage());
 }
 
 $pageTitle = 'Enrollment Requests';
@@ -106,11 +99,17 @@ include __DIR__ . '/layout/sidebar.php';
             <h1 style="margin:0;">Enrollment Requests</h1>
             <div style="display:flex; gap:8px; align-items:center;">
                 <?php if ($pendingCount > 0): ?>
-                    <span class="pill pill-blue" style="background:#fee2e2; color:#b91c1c;">Pending: <?php echo htmlspecialchars($pendingCount); ?></span>
+                    <span class="pill pill-red">Pending (all pages): <?php echo e($pendingCount); ?></span>
                 <?php endif; ?>
-                <a class="button" href="<?php echo htmlspecialchars($basePath . '/teacher/manage-class.php'); ?>">Back to Classes</a>
+                <a class="button" href="<?php echo e($basePath . '/teacher/manage-class.php'); ?>">Back to Classes</a>
             </div>
         </div>
+
+        <?php if ($flash): ?>
+            <div class="flash <?php echo $flash['type'] === 'success' ? 'flash-success' : 'flash-error'; ?>" data-flash>
+                <?php echo e($flash['message']); ?>
+            </div>
+        <?php endif; ?>
 
         <div class="card">
             <?php if (!empty($requests)): ?>
@@ -130,24 +129,24 @@ include __DIR__ . '/layout/sidebar.php';
                         <tbody>
                             <?php foreach ($requests as $req): ?>
                                 <?php
-                                    $status = strtolower($req['transaction_status'] ?? 'pending');
-                                    $statusLabel = ucfirst($status);
+                                    $status = strtolower((string)($req['transaction_status'] ?? 'pending'));
+                                    $pillClass = 'pill';
                                     $rowColor = '#fff';
-                                    $pillColor = '#6b7280';
-                                    $pillBg = '#e5e7eb';
-                                    if ($status === 'pending') { $rowColor = '#fef2f2'; $pillColor = '#b91c1c'; $pillBg = '#fee2e2'; $statusLabel = 'Pending'; }
-                                    elseif ($status === 'approved') { $rowColor = '#ecfdf3'; $pillColor = '#15803d'; $pillBg = '#d1fae5'; }
-                                    elseif ($status === 'rejected') { $rowColor = '#fff7ed'; $pillColor = '#c2410c'; $pillBg = '#ffedd5'; }
+                                    if ($status === 'pending') { $rowColor = '#fef2f2'; $pillClass = 'pill pill-red'; }
+                                    elseif ($status === 'approved') { $rowColor = '#ecfdf3'; $pillClass = 'pill pill-green'; }
+                                    elseif ($status === 'rejected') { $rowColor = '#fff7ed'; $pillClass = 'pill pill-yellow'; }
+                                    $receiptUrl = safe_url($req['transaction_screenshot'] ?? null, $basePath, true);
+                                    $dateText = !empty($req['enrollment_date']) ? date('M d, Y', strtotime((string)$req['enrollment_date'])) : '-';
                                 ?>
                                 <tr style="background:<?php echo $rowColor; ?>;">
-                                    <td><?php echo htmlspecialchars($req['full_name'] ?: 'Student #' . $req['user_id']); ?></td>
-                                    <td><?php echo htmlspecialchars($req['class_name']); ?></td>
-                                    <td><?php echo htmlspecialchars($req['year']); ?></td>
-                                    <td><span class="pill" style="background:<?php echo $pillBg; ?>; color:<?php echo $pillColor; ?>;"><?php echo htmlspecialchars($statusLabel); ?></span></td>
-                                    <td><?php echo htmlspecialchars(date('M d, Y', strtotime($req['enrollment_date']))); ?></td>
+                                    <td><?php echo e($req['full_name'] ?: 'Student #' . $req['user_id']); ?></td>
+                                    <td><?php echo e($req['class_name']); ?></td>
+                                    <td><?php echo e($req['year']); ?></td>
+                                    <td><span class="<?php echo e($pillClass); ?>"><?php echo e(ucfirst($status)); ?></span></td>
+                                    <td><?php echo e($dateText); ?></td>
                                     <td>
-                                        <?php if (!empty($req['transaction_screenshot'])): ?>
-                                            <a class="button" style="background:#0ea5e9;" href="<?php echo htmlspecialchars($req['transaction_screenshot']); ?>" target="_blank" rel="noopener">View</a>
+                                        <?php if ($receiptUrl !== null): ?>
+                                            <a class="button" style="background:#0ea5e9;" href="<?php echo e($receiptUrl); ?>" target="_blank" rel="noopener">View</a>
                                         <?php else: ?>
                                             <span class="muted">None</span>
                                         <?php endif; ?>
@@ -155,19 +154,22 @@ include __DIR__ . '/layout/sidebar.php';
                                     <td style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
                                         <?php if ($status === 'pending'): ?>
                                             <form method="post" style="margin:0;">
+                                                <?php echo csrf_field(); ?>
                                                 <input type="hidden" name="enrollment_id" value="<?php echo (int)$req['enrollment_id']; ?>">
                                                 <input type="hidden" name="return_page" value="<?php echo (int)$page; ?>">
                                                 <input type="hidden" name="decision" value="approve">
                                                 <button type="submit" class="button" style="background:#10b981;">Approve</button>
                                             </form>
                                             <form method="post" style="margin:0;">
+                                                <?php echo csrf_field(); ?>
                                                 <input type="hidden" name="enrollment_id" value="<?php echo (int)$req['enrollment_id']; ?>">
                                                 <input type="hidden" name="return_page" value="<?php echo (int)$page; ?>">
                                                 <input type="hidden" name="decision" value="reject">
-                                                <button type="submit" class="button" style="background:#ef4444;">Reject</button>
+                                                <button type="submit" class="button button-danger">Reject</button>
                                             </form>
                                         <?php endif; ?>
                                         <form method="post" style="margin:0; display:flex; gap:6px; align-items:center;">
+                                            <?php echo csrf_field(); ?>
                                             <input type="hidden" name="enrollment_id" value="<?php echo (int)$req['enrollment_id']; ?>">
                                             <input type="hidden" name="return_page" value="<?php echo (int)$page; ?>">
                                             <select name="decision" style="padding:8px 10px; border:1px solid #d1d5db; border-radius:8px; font-size:13px;">
@@ -175,7 +177,7 @@ include __DIR__ . '/layout/sidebar.php';
                                                 <option value="approved" <?php echo $status === 'approved' ? 'selected' : ''; ?>>Approved</option>
                                                 <option value="rejected" <?php echo $status === 'rejected' ? 'selected' : ''; ?>>Rejected</option>
                                             </select>
-                                            <button type="submit" class="button" style="background:#4f46e5;">Edit</button>
+                                            <button type="submit" class="button">Update</button>
                                         </form>
                                     </td>
                                 </tr>
@@ -184,17 +186,10 @@ include __DIR__ . '/layout/sidebar.php';
                     </table>
                 </div>
                 <?php
-                    $totalPages = $perPage > 0 ? (int)ceil($totalRows / $perPage) : 1;
+                    echo render_pagination($page, $totalPages, static function (int $p) use ($basePath): string {
+                        return $basePath . '/teacher/enroll-requests.php?page=' . $p;
+                    });
                 ?>
-                <?php if ($totalPages > 1): ?>
-                    <div style="display:flex; gap:8px; align-items:center; margin-top:10px;">
-                        <a class="button" style="background:<?php echo $page <= 1 ? '#9ca3af' : '#4f46e5'; ?>; pointer-events:<?php echo $page <= 1 ? 'none' : 'auto'; ?>;"
-                           href="<?php echo htmlspecialchars($basePath . '/teacher/enroll-requests.php?page=' . max(1, $page - 1)); ?>">Prev</a>
-                        <span class="muted">Page <?php echo htmlspecialchars($page); ?> of <?php echo htmlspecialchars($totalPages); ?></span>
-                        <a class="button" style="background:<?php echo $page >= $totalPages ? '#9ca3af' : '#4f46e5'; ?>; pointer-events:<?php echo $page >= $totalPages ? 'none' : 'auto'; ?>;"
-                           href="<?php echo htmlspecialchars($basePath . '/teacher/enroll-requests.php?page=' . min($totalPages, $page + 1)); ?>">Next</a>
-                    </div>
-                <?php endif; ?>
             <?php else: ?>
                 <p class="muted" style="margin:0;">No enrollment requests found.</p>
             <?php endif; ?>

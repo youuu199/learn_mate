@@ -1,133 +1,76 @@
 <?php
-require_once __DIR__ . '/db.php';
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
+require_once __DIR__ . '/includes/bootstrap.php';
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+    redirect_to($basePath . '/?login=open');
 }
 
-$basePath = rtrim(str_replace(
-    '\\',
-    '/',
-    dirname($_SERVER['SCRIPT_NAME'] ?? '')
-), '/');
-if ($basePath === '/')
-    $basePath = '';
+$email = strtolower(trim((string)($_POST['email'] ?? '')));
+$password = (string)($_POST['password'] ?? '');
+$csrf = (string)($_POST['csrf_token'] ?? '');
+$ip = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: ' . $basePath . '/?login=open');
-    exit;
-}
-
-$email = strtolower(trim($_POST['email'] ?? ''));
-$password = $_POST['password'] ?? '';
-$csrf = $_POST['csrf_token'] ?? '';
+// Never persist plaintext passwords in session.
 $oldLoginPayload = [
     'email' => $email,
-    'password' => $password,
 ];
 
-// CSRF check
-if (
-    empty($csrf) || empty($_SESSION['csrf_token']) ||
-    !hash_equals(
-        $_SESSION['csrf_token'],
-        $csrf
-    )
-) {
+if (!verify_csrf($csrf)) {
     $_SESSION['old_login'] = $oldLoginPayload;
-    header('Location: ' . $basePath . '/?login=csrf');
-    exit;
+    redirect_to($basePath . '/?login=csrf');
 }
 
 if ($email === '' || $password === '') {
     $_SESSION['old_login'] = $oldLoginPayload;
-    header('Location: ' . $basePath . '/?login=missing');
-    exit;
+    redirect_to($basePath . '/?login=missing');
 }
 
-// validate email format
 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
     $_SESSION['old_login'] = $oldLoginPayload;
-    header('Location: ' . $basePath . '/?login=invalid');
-    exit;
+    redirect_to($basePath . '/?login=invalid');
 }
 
-// simple rate-limiting per session
-$key = 'login_attempts_' . ($email ?: 'anon');
-$attempts = $_SESSION[$key]['count'] ?? 0;
-$last = $_SESSION[$key]['last'] ?? 0;
-$lockoutWindow = 15 * 60; // 15 minutes
-$maxAttempts = 5;
-if (
-    $attempts >= $maxAttempts && (time() - $last) <
-    $lockoutWindow
-) {
+if (login_rate_limited($email, $ip)) {
     $_SESSION['old_login'] = $oldLoginPayload;
-    header('Location: ' . $basePath .
-        '/?login=locked');
-    exit;
+    redirect_to($basePath . '/?login=locked');
 }
 
-$stmt = $pdo->prepare('SELECT user_id, 
-full_name, email, password, role FROM Users WHERE
- email = ? LIMIT 1');
-$stmt->execute([$email]);
-$user = $stmt->fetch(PDO::FETCH_ASSOC);
-
-if (!$user) {
-    // increment attempts
-    $_SESSION[$key] = [
-        'count' => ($attempts + 1),
-        'last' => time()
-    ];
+try {
+    $stmt = $pdo->prepare('SELECT user_id, full_name, email, phone, password, role FROM users WHERE email = ? LIMIT 1');
+    $stmt->execute([$email]);
+    $user = $stmt->fetch(PDO::FETCH_ASSOC);
+} catch (PDOException $ex) {
+    error_log('Login query failed: ' . $ex->getMessage());
     $_SESSION['old_login'] = $oldLoginPayload;
-    header('Location: ' . $basePath .
-        '/?login=invalid');
-    exit;
+    redirect_to($basePath . '/?login=invalid');
 }
 
-if (
-    !password_verify($password, $user
-    ['password'])
-) {
-    // increment attempts
-    $_SESSION[$key] = [
-        'count' => ($attempts + 1),
-        'last' => time()
-    ];
+// Generic failure message prevents account enumeration.
+if (!$user || !password_verify($password, (string)$user['password'])) {
+    login_record_failure($email, $ip);
     $_SESSION['old_login'] = $oldLoginPayload;
-    header('Location: ' . $basePath .
-        '/?login=wrong_password');
-    exit;
+    redirect_to($basePath . '/?login=invalid');
 }
 
-// determine role (if column exists)
-$role = isset($user['role']) ? strtolower((string) 
-    $user['role']) : 'student';
+$role = strtolower((string)($user['role'] ?? 'student'));
 
-// login
 session_regenerate_id(true);
 $_SESSION['user'] = [
-    'id' => $user['user_id'],
-    'name' =>
-        $user['full_name'],
-    'email' => $user['email'],
-    'role' =>
-        $role
+    'id' => (int)$user['user_id'],
+    'name' => (string)$user['full_name'],
+    'email' => (string)$user['email'],
+    'phone' => (string)($user['phone'] ?? ''),
+    'role' => $role,
 ];
-$_SESSION['flash_success'] = 'Login successful.';
+$_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+set_flash('success', 'Login successful.');
+login_clear_failures($email, $ip);
+unset($_SESSION['old_login']);
 
-// reset attempts on successful login
-if (isset($_SESSION[$key]))
-    unset($_SESSION[$key]);
-
-// redirect by role to keep dashboards separated
 if ($role === 'admin') {
-    $destination = $basePath . '/admin/';
-} elseif ($role === 'teacher') {
-    $destination = $basePath . '/teacher/';
-} else {
-    $destination = $basePath . '/index.php';
+    redirect_to($basePath . '/admin/');
 }
-
-header('Location: ' . $destination);
-exit;
+if ($role === 'teacher') {
+    redirect_to($basePath . '/teacher/');
+}
+redirect_to($basePath . '/index.php');

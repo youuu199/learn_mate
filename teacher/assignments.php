@@ -1,198 +1,216 @@
 ﻿<?php
-require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/_common.php';
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
-// normalize base path to project root (not /teacher)
-$scriptName = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '');
-$basePath = rtrim(str_replace('\\', '/', dirname(dirname($scriptName))), '/');
-if ($basePath === '/' || $basePath === '\\') $basePath = '';
-
-if (empty($_SESSION['user']) || ($_SESSION['user']['role'] ?? '') !== 'teacher') {
-    header('Location: ' . $basePath . '/?forbidden=1');
-    exit;
-}
-
-$teacherId = (int)($_SESSION['user']['id'] ?? 0);
-$message = '';
-$messageType = '';
 $editId = (int)($_GET['edit'] ?? 0);
 $editAssignment = null;
 $filterClassId = isset($_GET['class_id']) ? (int)$_GET['class_id'] : 0;
-$search = trim($_GET['search'] ?? '');
+$search = trim((string)($_GET['search'] ?? ''));
 $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
 $perPage = 8;
 $totalRows = 0;
 $totalPages = 1;
 
-// fetch teacher classes for select options
+$redirectList = static function (array $extra = []) use ($basePath, $filterClassId, $search, $page): string {
+    $q = array_filter(array_merge([
+        'class_id' => $filterClassId > 0 ? $filterClassId : null,
+        'search' => $search !== '' ? $search : null,
+        'page' => $page > 1 ? $page : null,
+    ], $extra), static fn($v) => $v !== null && $v !== '');
+    return $basePath . '/teacher/assignments.php' . ($q ? '?' . http_build_query($q) : '');
+};
+
 $classOptions = [];
 try {
-    $stmt = $pdo->prepare("SELECT class_id, class_name, year FROM Classes WHERE main_teacher_id = ? ORDER BY class_name");
+    $stmt = $pdo->prepare('SELECT class_id, class_name, year FROM classes WHERE main_teacher_id = ? ORDER BY class_name');
     $stmt->execute([$teacherId]);
     $classOptions = $stmt->fetchAll(PDO::FETCH_ASSOC);
-} catch (PDOException $e) {
-    error_log('Teacher assignment class options failed: ' . $e->getMessage());
+} catch (PDOException $ex) {
+    error_log('Teacher assignment class options failed: ' . $ex->getMessage());
 }
 
-// handle update assignment
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'update') {
-    $assignmentId = (int)($_POST['assignment_id'] ?? 0);
-    $title = trim($_POST['title'] ?? '');
-    $description = trim($_POST['description'] ?? '');
-    $classId = (int)($_POST['class_id'] ?? 0);
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    $action = (string)($_POST['action'] ?? '');
 
-    if ($assignmentId > 0 && $title !== '' && $classId > 0) {
-        try {
-            // ensure assignment belongs to teacher
-            $stmt = $pdo->prepare("
-                SELECT a.assignment_id
-                FROM Assignments a
-                JOIN Classes c ON c.class_id = a.class_id
-                WHERE a.assignment_id = ? AND c.main_teacher_id = ?
-                LIMIT 1
-            ");
-            $stmt->execute([$assignmentId, $teacherId]);
-            if (!$stmt->fetchColumn()) {
-                $message = 'Invalid assignment.';
-                $messageType = 'error';
-            } else {
-                // ensure new class belongs to teacher
-                $check = $pdo->prepare("SELECT 1 FROM Classes WHERE class_id = ? AND main_teacher_id = ? LIMIT 1");
-                $check->execute([$classId, $teacherId]);
-                if (!$check->fetchColumn()) {
-                    $message = 'Invalid class selection.';
-                    $messageType = 'error';
-                } else {
-                    $stmt = $pdo->prepare("UPDATE Assignments SET title = ?, description = ?, class_id = ? WHERE assignment_id = ?");
-                    $stmt->execute([$title, $description === '' ? null : $description, $classId, $assignmentId]);
-                    header('Location: ' . $basePath . '/teacher/assignments.php?updated=1');
-                    exit;
-                }
-            }
-        } catch (PDOException $e) {
-            error_log('Teacher assignment update failed: ' . $e->getMessage());
-            $message = 'Unable to update assignment.';
-            $messageType = 'error';
-        }
-    } else {
-        $message = 'All fields are required.';
-        $messageType = 'error';
+    if (!verify_csrf((string)($_POST['csrf_token'] ?? ''))) {
+        set_flash('error', 'Invalid or expired security token. Please try again.');
+        redirect_to($redirectList());
     }
-}
 
-// handle create assignment
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'create') {
-    $title = trim($_POST['title'] ?? '');
-    $description = trim($_POST['description'] ?? '');
-    $classId = (int)($_POST['class_id'] ?? 0);
+    if ($action === 'update') {
+        $assignmentId = (int)($_POST['assignment_id'] ?? 0);
+        $title = trim((string)($_POST['title'] ?? ''));
+        $description = trim((string)($_POST['description'] ?? ''));
+        $dueDate = trim((string)($_POST['due_date'] ?? ''));
+        $classId = (int)($_POST['class_id'] ?? 0);
 
-    if ($title === '' || $classId <= 0) {
-        $message = 'Title and class are required.';
-        $messageType = 'error';
-    } else {
+        if ($assignmentId <= 0 || $title === '' || $classId <= 0) {
+            set_flash('error', 'Title and class are required.');
+            redirect_to($redirectList(['edit' => $assignmentId]));
+        }
+        if ($dueDate !== '' && !is_valid_date($dueDate)) {
+            set_flash('error', 'Due date must be a valid YYYY-MM-DD date.');
+            redirect_to($redirectList(['edit' => $assignmentId]));
+        }
+
         try {
-            // ensure class belongs to teacher
-            $check = $pdo->prepare("SELECT 1 FROM Classes WHERE class_id = ? AND main_teacher_id = ? LIMIT 1");
+            $check = $pdo->prepare(
+                'SELECT 1
+                 FROM assignments a
+                 JOIN classes c ON c.class_id = a.class_id
+                 WHERE a.assignment_id = ? AND c.main_teacher_id = ?
+                   AND EXISTS (SELECT 1 FROM classes c2 WHERE c2.class_id = ? AND c2.main_teacher_id = ?)
+                 LIMIT 1'
+            );
+            $check->execute([$assignmentId, $teacherId, $classId, $teacherId]);
+            if (!$check->fetchColumn()) {
+                set_flash('error', 'Invalid assignment or class selection.');
+            } else {
+                $stmt = $pdo->prepare(
+                    'UPDATE assignments SET title = ?, description = ?, due_date = ?, class_id = ? WHERE assignment_id = ?'
+                );
+                $stmt->execute([$title, $description === '' ? null : $description, $dueDate === '' ? null : $dueDate, $classId, $assignmentId]);
+                set_flash('success', 'Assignment updated.');
+            }
+        } catch (PDOException $ex) {
+            error_log('Teacher assignment update failed: ' . $ex->getMessage());
+            set_flash('error', 'Unable to update assignment.');
+        }
+        redirect_to($redirectList());
+    }
+
+    if ($action === 'create') {
+        $title = trim((string)($_POST['title'] ?? ''));
+        $description = trim((string)($_POST['description'] ?? ''));
+        $dueDate = trim((string)($_POST['due_date'] ?? ''));
+        $classId = (int)($_POST['class_id'] ?? 0);
+
+        if ($title === '' || $classId <= 0) {
+            set_flash('error', 'Title and class are required.');
+            redirect_to($redirectList());
+        }
+        if ($dueDate !== '' && !is_valid_date($dueDate)) {
+            set_flash('error', 'Due date must be a valid YYYY-MM-DD date.');
+            redirect_to($redirectList());
+        }
+
+        try {
+            $check = $pdo->prepare('SELECT 1 FROM classes WHERE class_id = ? AND main_teacher_id = ? LIMIT 1');
             $check->execute([$classId, $teacherId]);
-            if ($check->fetchColumn()) {
-                $stmt = $pdo->prepare("INSERT INTO Assignments (class_id, title, description) VALUES (?, ?, ?)");
-                $stmt->execute([$classId, $title, $description === '' ? null : $description]);
-                header('Location: ' . $basePath . '/teacher/assignments.php?created=1');
-                exit;
+            if (!$check->fetchColumn()) {
+                set_flash('error', 'Invalid class selection.');
             } else {
-                $message = 'Invalid class selection.';
-                $messageType = 'error';
+                $stmt = $pdo->prepare('INSERT INTO assignments (class_id, title, description, due_date) VALUES (?, ?, ?, ?)');
+                $stmt->execute([$classId, $title, $description === '' ? null : $description, $dueDate === '' ? null : $dueDate]);
+                set_flash('success', 'Assignment created.');
             }
-        } catch (PDOException $e) {
-            error_log('Teacher assignment create failed: ' . $e->getMessage());
-            $message = 'Unable to create assignment.';
-            $messageType = 'error';
+        } catch (PDOException $ex) {
+            error_log('Teacher assignment create failed: ' . $ex->getMessage());
+            set_flash('error', 'Unable to create assignment.');
         }
+        redirect_to($redirectList(['page' => 1]));
     }
-}
 
-// handle delete assignment
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delete') {
-    $assignmentId = (int)($_POST['assignment_id'] ?? 0);
-    if ($assignmentId > 0) {
+    if ($action === 'delete') {
+        $assignmentId = (int)($_POST['assignment_id'] ?? 0);
+        if ($assignmentId <= 0) {
+            set_flash('error', 'Invalid assignment.');
+            redirect_to($redirectList());
+        }
         try {
-            $stmt = $pdo->prepare("
-                DELETE a FROM Assignments a
-                JOIN Classes c ON c.class_id = a.class_id
-                WHERE a.assignment_id = ? AND c.main_teacher_id = ?
-            ");
-            $stmt->execute([$assignmentId, $teacherId]);
-            header('Location: ' . $basePath . '/teacher/assignments.php?deleted=1');
-            exit;
-        } catch (PDOException $e) {
-            error_log('Teacher assignment delete failed: ' . $e->getMessage());
-            $message = 'Unable to delete assignment.';
-            $messageType = 'error';
+            $own = $pdo->prepare(
+                'SELECT 1 FROM assignments a JOIN classes c ON c.class_id = a.class_id
+                 WHERE a.assignment_id = ? AND c.main_teacher_id = ? LIMIT 1'
+            );
+            $own->execute([$assignmentId, $teacherId]);
+            if (!$own->fetchColumn()) {
+                set_flash('error', 'Invalid assignment.');
+                redirect_to($redirectList());
+            }
+
+            $fileCols = 'feedback' . (table_has_column($pdo, 'assignment_submissions', 'file_path') ? ', file_path' : '');
+            $fStmt = $pdo->prepare("SELECT {$fileCols} FROM assignment_submissions WHERE assignment_id = ?");
+            $fStmt->execute([$assignmentId]);
+            $subRows = $fStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            $pdo->beginTransaction();
+            $pdo->prepare('DELETE FROM assignment_submissions WHERE assignment_id = ?')->execute([$assignmentId]);
+            $pdo->prepare('DELETE FROM assignments WHERE assignment_id = ?')->execute([$assignmentId]);
+            $pdo->commit();
+
+            foreach ($subRows as $sr) {
+                $parts = get_submission_parts($sr);
+                delete_upload_file($parts['file_path'], 'assignments');
+            }
+            set_flash('success', 'Assignment deleted.');
+        } catch (PDOException $ex) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('Teacher assignment delete failed: ' . $ex->getMessage());
+            set_flash('error', 'Unable to delete assignment.');
         }
+        redirect_to($redirectList());
     }
 }
 
-// fetch assignments for this teacher
+$flash = get_flash();
 $assignments = [];
 try {
-    $where = " WHERE c.main_teacher_id = :teacher_id ";
-    $params = ['teacher_id' => $teacherId];
+    $where = ' WHERE c.main_teacher_id = :teacher_id ';
+    $params = [':teacher_id' => $teacherId];
     if ($filterClassId > 0) {
-        $where .= " AND c.class_id = :class_id ";
-        $params['class_id'] = $filterClassId;
+        $where .= ' AND c.class_id = :class_id ';
+        $params[':class_id'] = $filterClassId;
     }
     if ($search !== '') {
-        $where .= " AND (a.title LIKE :search OR a.description LIKE :search) ";
-        $params['search'] = '%' . $search . '%';
+        $where .= ' AND (a.title LIKE :s1 OR COALESCE(a.description, "") LIKE :s2) ';
+        $like = '%' . $search . '%';
+        $params[':s1'] = $like;
+        $params[':s2'] = $like;
     }
 
-    $countStmt = $pdo->prepare("
-        SELECT COUNT(*)
-        FROM Assignments a
-        JOIN Classes c ON c.class_id = a.class_id
-        $where
-    ");
-    $countStmt->execute($params);
+    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM assignments a JOIN classes c ON c.class_id = a.class_id {$where}");
+    foreach ($params as $key => $val) {
+        $countStmt->bindValue($key, $val, is_int($val) ? PDO::PARAM_INT : PDO::PARAM_STR);
+    }
+    $countStmt->execute();
     $totalRows = (int)$countStmt->fetchColumn();
     $totalPages = max(1, (int)ceil($totalRows / $perPage));
-    if ($page > $totalPages) $page = $totalPages;
+    $page = clamp_page($page, $totalPages);
+    $offset = ($page - 1) * $perPage;
 
-    $stmt = $pdo->prepare("
-        SELECT a.assignment_id, a.title, a.description, a.class_id, c.class_name, c.year
-        FROM Assignments a
-        JOIN Classes c ON c.class_id = a.class_id
-        $where
-        ORDER BY a.assignment_id DESC
-        LIMIT :limit OFFSET :offset
-    ");
-    foreach ($params as $key => $value) {
-        $stmt->bindValue(':' . $key, $value);
+    $stmt = $pdo->prepare(
+        "SELECT a.assignment_id, a.title, a.description, a.due_date, a.class_id, c.class_name, c.year
+         FROM assignments a
+         JOIN classes c ON c.class_id = a.class_id
+         {$where}
+         ORDER BY a.assignment_id DESC
+         LIMIT :limit OFFSET :offset"
+    );
+    foreach ($params as $key => $val) {
+        $stmt->bindValue($key, $val, is_int($val) ? PDO::PARAM_INT : PDO::PARAM_STR);
     }
     $stmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
-    $stmt->bindValue(':offset', ($page - 1) * $perPage, PDO::PARAM_INT);
+    $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
     $stmt->execute();
     $assignments = $stmt->fetchAll(PDO::FETCH_ASSOC);
-} catch (PDOException $e) {
-    error_log('Teacher assignments list failed: ' . $e->getMessage());
+} catch (PDOException $ex) {
+    error_log('Teacher assignments list failed: ' . $ex->getMessage());
 }
 
-// load assignment to edit
 if ($editId > 0) {
     try {
-        $stmt = $pdo->prepare("
-            SELECT a.assignment_id, a.title, a.description, a.class_id
-            FROM Assignments a
-            JOIN Classes c ON c.class_id = a.class_id
-            WHERE a.assignment_id = ? AND c.main_teacher_id = ?
-            LIMIT 1
-        ");
+        $stmt = $pdo->prepare(
+            'SELECT a.assignment_id, a.title, a.description, a.due_date, a.class_id
+             FROM assignments a
+             JOIN classes c ON c.class_id = a.class_id
+             WHERE a.assignment_id = ? AND c.main_teacher_id = ?
+             LIMIT 1'
+        );
         $stmt->execute([$editId, $teacherId]);
         $editAssignment = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
-    } catch (PDOException $e) {
-        error_log('Teacher assignment fetch failed: ' . $e->getMessage());
+    } catch (PDOException $ex) {
+        error_log('Teacher assignment fetch failed: ' . $ex->getMessage());
     }
 }
 
@@ -206,59 +224,46 @@ include __DIR__ . '/layout/sidebar.php';
                 <div class="muted" style="font-size:13px; margin-bottom:4px;">Classes / Assignments</div>
                 <h1 style="margin:0;">Assignments</h1>
             </div>
-            <a class="button" href="<?php echo htmlspecialchars($basePath . '/teacher/manage-class.php'); ?>">Back to Classes</a>
+            <a class="button" href="<?php echo e($basePath . '/teacher/manage-class.php'); ?>">Back to Classes</a>
         </div>
 
-        <?php if (isset($_GET['created'])): ?>
-            <div class="card" id="flash-msg" style="background:#ecfdf3; color:#15803d; border:1px solid #d1fae5; margin-bottom:12px;">
-                Assignment created.
+        <?php if ($flash): ?>
+            <div class="flash <?php echo $flash['type'] === 'success' ? 'flash-success' : 'flash-error'; ?>" data-flash>
+                <?php echo e($flash['message']); ?>
             </div>
-        <?php elseif (isset($_GET['updated'])): ?>
-            <div class="card" id="flash-msg" style="background:#ecfdf3; color:#15803d; border:1px solid #d1fae5; margin-bottom:12px;">
-                Assignment updated.
-            </div>
-        <?php elseif (isset($_GET['deleted'])): ?>
-            <div class="card" id="flash-msg" style="background:#ecfdf3; color:#15803d; border:1px solid #d1fae5; margin-bottom:12px;">
-                Assignment deleted.
-            </div>
-        <?php elseif ($message !== ''): ?>
-            <div class="card" id="flash-msg" style="background:<?php echo $messageType === 'error' ? '#fef2f2' : '#ecfdf3'; ?>; color:<?php echo $messageType === 'error' ? '#b91c1c' : '#15803d'; ?>; border:1px solid <?php echo $messageType === 'error' ? '#fee2e2' : '#d1fae5'; ?>; margin-bottom:12px;">
-                <?php echo htmlspecialchars($message); ?>
-            </div>
-        <?php endif; ?>
-        <?php if (isset($_GET['created']) || isset($_GET['updated']) || isset($_GET['deleted']) || $message !== ''): ?>
-            <script>
-                setTimeout(function () {
-                    var el = document.getElementById('flash-msg');
-                    if (el) el.style.display = 'none';
-                }, 3000);
-            </script>
         <?php endif; ?>
 
         <div class="card" style="margin-bottom:14px;">
             <h2 style="margin-top:0;">Create Assignment</h2>
-            <form method="post" style="display:grid; gap:10px; max-width:460px;">
+            <form method="post" action="<?php echo e($redirectList()); ?>" style="display:grid; gap:10px; max-width:520px;">
+                <?php echo csrf_field(); ?>
                 <input type="hidden" name="action" value="create">
                 <div>
                     <label class="muted" style="font-size:12px;">Title</label>
-                    <input name="title" type="text" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                    <input name="title" type="text" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
                 </div>
                 <div>
                     <label class="muted" style="font-size:12px;">Description (optional)</label>
-                    <textarea name="description" rows="3" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;"></textarea>
+                    <textarea name="description" rows="3" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;"></textarea>
                 </div>
-                <div>
-                    <label class="muted" style="font-size:12px;">Class</label>
-                    <select name="class_id" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
-                        <option value="">Select a class</option>
-                        <?php foreach ($classOptions as $opt): ?>
-                            <option value="<?php echo (int)$opt['class_id']; ?>">
-                                <?php echo htmlspecialchars($opt['class_name'] . ' - Year ' . $opt['year']); ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
+                <div style="display:grid; gap:10px; grid-template-columns:1fr 1fr;">
+                    <div>
+                        <label class="muted" style="font-size:12px;">Due Date (optional)</label>
+                        <input name="due_date" type="date" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
+                    </div>
+                    <div>
+                        <label class="muted" style="font-size:12px;">Class</label>
+                        <select name="class_id" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
+                            <option value="">Select a class</option>
+                            <?php foreach ($classOptions as $opt): ?>
+                                <option value="<?php echo (int)$opt['class_id']; ?>" <?php echo $filterClassId === (int)$opt['class_id'] ? 'selected' : ''; ?>>
+                                    <?php echo e($opt['class_name'] . ' - Year ' . $opt['year']); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
                 </div>
-                <button type="submit" class="button" style="width:max-content; background:#4f46e5;">Create</button>
+                <button type="submit" class="button" style="width:max-content;">Create</button>
             </form>
         </div>
 
@@ -267,33 +272,40 @@ include __DIR__ . '/layout/sidebar.php';
                 <div style="background:#fff; border-radius:14px; padding:16px; width:100%; max-width:640px; box-shadow:0 20px 40px rgba(0,0,0,0.25); max-height:90vh; overflow-y:auto;">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
                         <h2 style="margin:0;">Edit Assignment</h2>
-                        <a class="button" style="background:#6b7280;" href="<?php echo htmlspecialchars($basePath . '/teacher/assignments.php'); ?>">Close</a>
+                        <a class="button" style="background:#6b7280;" href="<?php echo e($redirectList()); ?>">Close</a>
                     </div>
-                    <form method="post" style="display:grid; gap:10px;">
+                    <form method="post" action="<?php echo e($redirectList()); ?>" style="display:grid; gap:10px;">
+                        <?php echo csrf_field(); ?>
                         <input type="hidden" name="action" value="update">
                         <input type="hidden" name="assignment_id" value="<?php echo (int)$editAssignment['assignment_id']; ?>">
                         <div>
                             <label class="muted" style="font-size:12px;">Title</label>
-                            <input name="title" type="text" value="<?php echo htmlspecialchars($editAssignment['title']); ?>" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                            <input name="title" type="text" value="<?php echo e($editAssignment['title']); ?>" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
                         </div>
                         <div>
                             <label class="muted" style="font-size:12px;">Description (optional)</label>
-                            <textarea name="description" rows="3" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;"><?php echo htmlspecialchars($editAssignment['description'] ?? ''); ?></textarea>
+                            <textarea name="description" rows="3" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;"><?php echo e($editAssignment['description'] ?? ''); ?></textarea>
                         </div>
-                        <div>
-                            <label class="muted" style="font-size:12px;">Class</label>
-                            <select name="class_id" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
-                                <option value="">Select a class</option>
-                                <?php foreach ($classOptions as $opt): ?>
-                                    <option value="<?php echo (int)$opt['class_id']; ?>" <?php echo ($editAssignment['class_id'] == $opt['class_id']) ? 'selected' : ''; ?>>
-                                        <?php echo htmlspecialchars($opt['class_name'] . ' - Year ' . $opt['year']); ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
+                        <div style="display:grid; gap:10px; grid-template-columns:1fr 1fr;">
+                            <div>
+                                <label class="muted" style="font-size:12px;">Due Date (optional)</label>
+                                <input name="due_date" type="date" value="<?php echo e($editAssignment['due_date'] ?? ''); ?>" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
+                            </div>
+                            <div>
+                                <label class="muted" style="font-size:12px;">Class</label>
+                                <select name="class_id" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
+                                    <option value="">Select a class</option>
+                                    <?php foreach ($classOptions as $opt): ?>
+                                        <option value="<?php echo (int)$opt['class_id']; ?>" <?php echo ((int)$editAssignment['class_id'] === (int)$opt['class_id']) ? 'selected' : ''; ?>>
+                                            <?php echo e($opt['class_name'] . ' - Year ' . $opt['year']); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
                         </div>
                         <div style="display:flex; gap:8px;">
-                            <button type="submit" class="button" style="background:#4f46e5;">Save</button>
-                            <a class="button" style="background:#6b7280;" href="<?php echo htmlspecialchars($basePath . '/teacher/assignments.php'); ?>">Cancel</a>
+                            <button type="submit" class="button">Save</button>
+                            <a class="button" style="background:#6b7280;" href="<?php echo e($redirectList()); ?>">Cancel</a>
                         </div>
                     </form>
                 </div>
@@ -309,18 +321,18 @@ include __DIR__ . '/layout/sidebar.php';
                         <option value="">All classes</option>
                         <?php foreach ($classOptions as $opt): ?>
                             <option value="<?php echo (int)$opt['class_id']; ?>" <?php echo $filterClassId === (int)$opt['class_id'] ? 'selected' : ''; ?>>
-                                <?php echo htmlspecialchars($opt['class_name'] . ' - Year ' . $opt['year']); ?>
+                                <?php echo e($opt['class_name'] . ' - Year ' . $opt['year']); ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
                 </div>
                 <div>
                     <label class="muted" style="font-size:12px;">Search</label>
-                    <input type="text" name="search" value="<?php echo htmlspecialchars($search); ?>" placeholder="Search title or description" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                    <input type="text" name="search" value="<?php echo e($search); ?>" placeholder="Search title or description" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
                 </div>
                 <div style="display:flex; gap:8px; align-items:center;">
-                    <button type="submit" class="button" style="background:#4f46e5;">Apply</button>
-                    <a class="button" href="<?php echo htmlspecialchars($basePath . '/teacher/assignments.php'); ?>" style="background:#6b7280;">Reset</a>
+                    <button type="submit" class="button">Apply</button>
+                    <a class="button" href="<?php echo e($basePath . '/teacher/assignments.php'); ?>" style="background:#6b7280;">Reset</a>
                 </div>
             </form>
             <?php if (!empty($assignments)): ?>
@@ -330,6 +342,7 @@ include __DIR__ . '/layout/sidebar.php';
                             <tr>
                                 <th>Title</th>
                                 <th>Class</th>
+                                <th>Due Date</th>
                                 <th>Description</th>
                                 <th>Actions</th>
                             </tr>
@@ -337,15 +350,18 @@ include __DIR__ . '/layout/sidebar.php';
                         <tbody>
                             <?php foreach ($assignments as $a): ?>
                                 <tr>
-                                    <td><?php echo htmlspecialchars($a['title']); ?></td>
-                                    <td><?php echo htmlspecialchars($a['class_name'] . ' - Year ' . $a['year']); ?></td>
-                                    <td><?php echo nl2br(htmlspecialchars($a['description'] ?: '-')); ?></td>
-                                    <td>
-                                        <a class="button" href="<?php echo htmlspecialchars($basePath . '/teacher/assignments.php?edit=' . urlencode($a['assignment_id'])); ?>">Edit</a>
-                                        <form method="post" style="display:inline;" onsubmit="return confirm('Delete this assignment?');">
+                                    <td><?php echo e($a['title']); ?></td>
+                                    <td><?php echo e($a['class_name'] . ' - Year ' . $a['year']); ?></td>
+                                    <td><?php echo e($a['due_date'] ?: '—'); ?></td>
+                                    <td><?php echo nl2br(e($a['description'] ?: '-')); ?></td>
+                                    <td style="white-space:nowrap;">
+                                        <a class="button" style="background:#0ea5e9;" href="<?php echo e($redirectList(['edit' => $a['assignment_id']])); ?>">Edit</a>
+                                        <a class="button" href="<?php echo e($basePath . '/teacher/assignment-requests.php?class_id=' . urlencode((string)$a['class_id']) . '&assignment_id=' . urlencode((string)$a['assignment_id'])); ?>">Submissions</a>
+                                        <form method="post" action="<?php echo e($redirectList()); ?>" style="display:inline;" onsubmit="return confirm('Delete this assignment and all its submissions?');">
+                                            <?php echo csrf_field(); ?>
                                             <input type="hidden" name="action" value="delete">
                                             <input type="hidden" name="assignment_id" value="<?php echo (int)$a['assignment_id']; ?>">
-                                            <button type="submit" class="button" style="background:#ef4444;">Delete</button>
+                                            <button type="submit" class="button button-danger">Delete</button>
                                         </form>
                                     </td>
                                 </tr>
@@ -359,31 +375,13 @@ include __DIR__ . '/layout/sidebar.php';
         </div>
 
         <?php if ($totalPages > 1): ?>
-            <?php
-                $filterQuery = [];
-                if ($filterClassId > 0) $filterQuery['class_id'] = $filterClassId;
-                if ($search !== '') $filterQuery['search'] = $search;
-                $filterQueryString = http_build_query($filterQuery);
-                $filterQueryString = $filterQueryString !== '' ? '&' . $filterQueryString : '';
-            ?>
             <div class="card" style="margin-top:14px;">
-                <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
-                    <?php $prev = max(1, $page - 1); $next = min($totalPages, $page + 1); ?>
-                    <a class="button" style="background:#e5e7eb; color:#111827;" href="<?php echo htmlspecialchars($basePath . '/teacher/assignments.php?page=' . $prev . $filterQueryString); ?>">Prev</a>
-                    <?php for ($p = 1; $p <= $totalPages; $p++): ?>
-                        <a class="button" style="<?php echo $p === $page ? 'background:#4f46e5;' : 'background:#e5e7eb; color:#111827;'; ?>" href="<?php echo htmlspecialchars($basePath . '/teacher/assignments.php?page=' . $p . $filterQueryString); ?>"><?php echo $p; ?></a>
-                        <?php if ($p >= 5 && $p < $totalPages) { echo '<span class="muted" style="padding:6px 4px;">...</span>'; $p = $totalPages - 1; } ?>
-                    <?php endfor; ?>
-                    <a class="button" style="background:#e5e7eb; color:#111827;" href="<?php echo htmlspecialchars($basePath . '/teacher/assignments.php?page=' . $next . $filterQueryString); ?>">Next</a>
-                </div>
+                <?php
+                    echo render_pagination($page, $totalPages, static function (int $p) use ($redirectList): string {
+                        return $redirectList(['page' => $p]);
+                    });
+                ?>
             </div>
         <?php endif; ?>
     </main>
 <?php include __DIR__ . '/layout/footer.php'; ?>
-
-
-
-
-
-
-

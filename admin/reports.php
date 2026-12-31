@@ -4,228 +4,241 @@ require_once __DIR__ . '/_common.php';
 $pageTitle = 'Reports';
 
 $loadError = '';
-$message = '';
-$messageType = '';
-$range = strtolower($_GET['range'] ?? 'month');
-$dateInput = $_GET['date'] ?? date('Y-m-d');
+$range = strtolower((string)($_GET['range'] ?? 'month'));
+$dateInput = (string)($_GET['date'] ?? date('Y-m-d'));
 $validRanges = ['day', 'month', 'year'];
 if (!in_array($range, $validRanges, true)) {
     $range = 'month';
 }
-$filterDate = DateTime::createFromFormat('Y-m-d', $dateInput) ?: new DateTime();
-$filterStart = null;
-$filterEnd = null;
+$filterDate = is_valid_date($dateInput) ? DateTimeImmutable::createFromFormat('Y-m-d', $dateInput) : new DateTimeImmutable();
 
-// exports
-$exportType = $_GET['export'] ?? '';
+if ($range === 'day') {
+    $filterStart = $filterDate->setTime(0, 0, 0);
+    $filterEnd = $filterStart->modify('+1 day');
+} elseif ($range === 'year') {
+    $filterStart = $filterDate->setDate((int)$filterDate->format('Y'), 1, 1)->setTime(0, 0, 0);
+    $filterEnd = $filterStart->modify('+1 year');
+} else {
+    $filterStart = $filterDate->setDate((int)$filterDate->format('Y'), (int)$filterDate->format('m'), 1)->setTime(0, 0, 0);
+    $filterEnd = $filterStart->modify('+1 month');
+}
+
+// Streaming, formula-safe CSV exports
+$exportType = (string)($_GET['export'] ?? '');
 if (in_array($exportType, ['users', 'classes', 'enrollments'], true)) {
     try {
         if ($exportType === 'users') {
-            $stmt = $pdo->query("SELECT user_id, full_name, email, role, phone, created_at FROM Users ORDER BY user_id DESC");
-            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            header('Content-Type: text/csv');
-            header('Content-Disposition: attachment; filename="users.csv"');
-            echo "user_id,full_name,email,role,phone,created_at\n";
-            foreach ($rows as $r) {
-                echo implode(',', [
+            $stmt = $pdo->query('SELECT user_id, full_name, email, role, phone, created_at FROM users ORDER BY user_id DESC');
+            stream_csv_download(
+                'users.csv',
+                ['user_id', 'full_name', 'email', 'role', 'phone', 'created_at'],
+                $stmt,
+                static fn(array $r): array => [
                     $r['user_id'],
-                    '"' . str_replace('"', '""', $r['full_name']) . '"',
-                    '"' . str_replace('"', '""', $r['email']) . '"',
-                    $r['role'],
-                    '"' . str_replace('"', '""', $r['phone']) . '"',
-                    $r['created_at'],
-                ]) . "\n";
-            }
-            exit;
+                    $r['full_name'] ?? '',
+                    $r['email'] ?? '',
+                    $r['role'] ?? '',
+                    $r['phone'] ?? '',
+                    $r['created_at'] ?? '',
+                ]
+            );
         } elseif ($exportType === 'classes') {
-            $stmt = $pdo->query("
-                SELECT c.class_id, c.class_name, c.year, u.full_name AS teacher,
-                    (SELECT COUNT(*) FROM Enrollments e WHERE e.class_id = c.class_id) AS students
-                FROM Classes c
-                LEFT JOIN Users u ON u.user_id = c.main_teacher_id
-                ORDER BY c.class_id DESC
-            ");
-            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            header('Content-Type: text/csv');
-            header('Content-Disposition: attachment; filename="classes.csv"');
-            echo "class_id,class_name,year,teacher,students\n";
-            foreach ($rows as $r) {
-                echo implode(',', [
+            $stmt = $pdo->query(
+                'SELECT c.class_id, c.class_name, c.year, c.class_price, u.full_name AS teacher,
+                        COUNT(e.enrollment_id) AS students
+                 FROM classes c
+                 LEFT JOIN users u ON u.user_id = c.main_teacher_id
+                 LEFT JOIN enrollments e ON e.class_id = c.class_id
+                 GROUP BY c.class_id, c.class_name, c.year, c.class_price, u.full_name
+                 ORDER BY c.class_id DESC'
+            );
+            stream_csv_download(
+                'classes.csv',
+                ['class_id', 'class_name', 'year', 'price', 'teacher', 'students'],
+                $stmt,
+                static fn(array $r): array => [
                     $r['class_id'],
-                    '"' . str_replace('"', '""', $r['class_name']) . '"',
-                    $r['year'],
-                    '"' . str_replace('"', '""', $r['teacher']) . '"',
-                    $r['students'],
-                ]) . "\n";
-            }
-            exit;
+                    $r['class_name'] ?? '',
+                    $r['year'] ?? '',
+                    $r['class_price'] ?? 0,
+                    $r['teacher'] ?? '',
+                    $r['students'] ?? 0,
+                ]
+            );
         } else {
-            $stmt = $pdo->query("
-                SELECT e.enrollment_id, e.user_id, u.full_name, e.class_id, c.class_name, e.transaction_status, e.enrollment_date
-                FROM Enrollments e
-                LEFT JOIN Users u ON u.user_id = e.user_id
-                LEFT JOIN Classes c ON c.class_id = e.class_id
-                ORDER BY e.enrollment_id DESC
-            ");
-            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            header('Content-Type: text/csv');
-            header('Content-Disposition: attachment; filename="enrollments.csv"');
-            echo "enrollment_id,user_id,full_name,class_id,class_name,status,enrollment_date\n";
-            foreach ($rows as $r) {
-                echo implode(',', [
+            $stmt = $pdo->prepare(
+                'SELECT e.enrollment_id, e.user_id, u.full_name, e.class_id, c.class_name, e.transaction_status, e.enrollment_date
+                 FROM enrollments e
+                 LEFT JOIN users u ON u.user_id = e.user_id
+                 LEFT JOIN classes c ON c.class_id = e.class_id
+                 WHERE e.enrollment_date >= ? AND e.enrollment_date < ?
+                 ORDER BY e.enrollment_id DESC'
+            );
+            $stmt->execute([$filterStart->format('Y-m-d H:i:s'), $filterEnd->format('Y-m-d H:i:s')]);
+            stream_csv_download(
+                'enrollments_' . $filterStart->format('Y-m-d') . '_' . $range . '.csv',
+                ['enrollment_id', 'user_id', 'full_name', 'class_id', 'class_name', 'status', 'enrollment_date'],
+                $stmt,
+                static fn(array $r): array => [
                     $r['enrollment_id'],
                     $r['user_id'],
-                    '"' . str_replace('"', '""', $r['full_name']) . '"',
+                    $r['full_name'] ?? '',
                     $r['class_id'],
-                    '"' . str_replace('"', '""', $r['class_name']) . '"',
-                    '"' . str_replace('"', '""', $r['transaction_status']) . '"',
-                    $r['enrollment_date'],
-                ]) . "\n";
-            }
-            exit;
+                    $r['class_name'] ?? '',
+                    $r['transaction_status'] ?? 'pending',
+                    $r['enrollment_date'] ?? '',
+                ]
+            );
         }
-    } catch (PDOException $e) {
-        error_log('Admin reports export failed: ' . $e->getMessage());
-        $message = 'Export failed.';
-        $messageType = 'error';
+    } catch (PDOException $ex) {
+        error_log('Admin reports export failed: ' . $ex->getMessage());
+        set_flash('error', 'Export failed.');
     }
 }
 
-// stats
+$flash = get_flash();
+
 $stats = [
     'users' => 0, 'admins' => 0, 'teachers' => 0, 'students' => 0,
     'classes' => 0, 'enrollments' => 0, 'pending_enrollments' => 0,
-    'assignments' => 0, 'quizzes' => 0, 'materials' => 0, 'announcements' => 0,
-    'assignment_submissions' => 0, 'quiz_submissions' => 0, 'messages' => 0
+    'lessons' => 0, 'assignments' => 0, 'quizzes' => 0, 'materials' => 0, 'announcements' => 0,
+    'assignment_submissions' => 0, 'quiz_submissions' => 0, 'messages' => 0, 'contact' => 0,
 ];
 $topClasses = [];
-$enrollmentsByMonth = [];
+$enrollmentsSeries = [];
 $recentEnrollments = [];
 $recentSubmissions = [];
 
-// date range for charts/tables
-$rangeLabel = $range;
-if ($range === 'day') {
-    $filterStart = (clone $filterDate)->setTime(0, 0, 0);
-    $filterEnd = (clone $filterStart)->modify('+1 day');
-} elseif ($range === 'year') {
-    $filterStart = (clone $filterDate)->setDate((int)$filterDate->format('Y'), 1, 1)->setTime(0, 0, 0);
-    $filterEnd = (clone $filterStart)->modify('+1 year');
-} else {
-    $filterStart = (clone $filterDate)->setDate((int)$filterDate->format('Y'), (int)$filterDate->format('m'), 1)->setTime(0, 0, 0);
-    $filterEnd = (clone $filterStart)->modify('+1 month');
-}
 try {
-    $stats['users'] = (int)$pdo->query("SELECT COUNT(*) FROM Users")->fetchColumn();
-    $stats['admins'] = (int)$pdo->query("SELECT COUNT(*) FROM Users WHERE role = 'admin'")->fetchColumn();
-    $stats['teachers'] = (int)$pdo->query("SELECT COUNT(*) FROM Users WHERE role = 'teacher'")->fetchColumn();
-    $stats['students'] = (int)$pdo->query("SELECT COUNT(*) FROM Users WHERE role = 'student'")->fetchColumn();
-    $stats['classes'] = (int)$pdo->query("SELECT COUNT(*) FROM Classes")->fetchColumn();
-    $stats['enrollments'] = (int)$pdo->query("SELECT COUNT(*) FROM Enrollments")->fetchColumn();
-    $stats['pending_enrollments'] = (int)$pdo->query("SELECT COUNT(*) FROM Enrollments WHERE LOWER(COALESCE(transaction_status,'pending')) = 'pending'")->fetchColumn();
-    $stats['assignments'] = (int)$pdo->query("SELECT COUNT(*) FROM Assignments")->fetchColumn();
-    $stats['quizzes'] = (int)$pdo->query("SELECT COUNT(*) FROM Quizzes")->fetchColumn();
-    $stats['materials'] = (int)$pdo->query("SELECT COUNT(*) FROM Learning_Materials")->fetchColumn();
-    $stats['announcements'] = (int)$pdo->query("SELECT COUNT(*) FROM Announcements")->fetchColumn();
-    $stats['assignment_submissions'] = (int)$pdo->query("SELECT COUNT(*) FROM Assignment_Submissions")->fetchColumn();
-    $stats['quiz_submissions'] = (int)$pdo->query("SELECT COUNT(*) FROM Quiz_Submissions")->fetchColumn();
-    $stats['messages'] = (int)$pdo->query("SELECT COUNT(*) FROM Messages")->fetchColumn();
+    $uStats = $pdo->query(
+        "SELECT COUNT(*) AS total,
+                COALESCE(SUM(role = 'admin'), 0) AS admins,
+                COALESCE(SUM(role = 'teacher'), 0) AS teachers,
+                COALESCE(SUM(role = 'student'), 0) AS students
+         FROM users"
+    )->fetch(PDO::FETCH_ASSOC);
+    $stats['users'] = (int)($uStats['total'] ?? 0);
+    $stats['admins'] = (int)($uStats['admins'] ?? 0);
+    $stats['teachers'] = (int)($uStats['teachers'] ?? 0);
+    $stats['students'] = (int)($uStats['students'] ?? 0);
 
-    $stmt = $pdo->query("
-        SELECT c.class_id, c.class_name, c.year,
-               (SELECT COUNT(*) FROM Enrollments e WHERE e.class_id = c.class_id) AS students
-        FROM Classes c
-        ORDER BY students DESC, c.class_name ASC
-        LIMIT 5
-    ");
-    $topClasses = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $eStats = $pdo->query(
+        "SELECT COUNT(*) AS total,
+                COALESCE(SUM(LOWER(COALESCE(transaction_status, 'pending')) = 'pending'), 0) AS pending
+         FROM enrollments"
+    )->fetch(PDO::FETCH_ASSOC);
+    $stats['enrollments'] = (int)($eStats['total'] ?? 0);
+    $stats['pending_enrollments'] = (int)($eStats['pending'] ?? 0);
 
-    // enrollments over selected range
+    $misc = $pdo->query(
+        "SELECT
+            (SELECT COUNT(*) FROM classes) AS classes,
+            (SELECT COUNT(*) FROM lessons) AS lessons,
+            (SELECT COUNT(*) FROM assignments) AS assignments,
+            (SELECT COUNT(*) FROM quizzes) AS quizzes,
+            (SELECT COUNT(*) FROM learning_materials) AS materials,
+            (SELECT COUNT(*) FROM announcements) AS announcements,
+            (SELECT COUNT(*) FROM assignment_submissions) AS assignment_submissions,
+            (SELECT COUNT(*) FROM quiz_submissions) AS quiz_submissions,
+            (SELECT COUNT(*) FROM messages) AS messages,
+            (SELECT COUNT(*) FROM contact) AS contact"
+    )->fetch(PDO::FETCH_ASSOC);
+    foreach ($misc as $k => $v) {
+        $stats[$k] = (int)$v;
+    }
+
+    $topClasses = $pdo->query(
+        'SELECT c.class_id, c.class_name, c.year, COUNT(e.enrollment_id) AS students
+         FROM classes c
+         LEFT JOIN enrollments e ON e.class_id = c.class_id
+         GROUP BY c.class_id, c.class_name, c.year
+         ORDER BY students DESC, c.class_name ASC
+         LIMIT 5'
+    )->fetchAll(PDO::FETCH_ASSOC);
+
     if ($range === 'day') {
-        $stmt = $pdo->prepare("
-            SELECT HOUR(enrollment_date) AS h, COUNT(*) AS total
-            FROM Enrollments
-            WHERE enrollment_date >= ? AND enrollment_date < ?
-            GROUP BY h
-            ORDER BY h ASC
-        ");
+        $stmt = $pdo->prepare(
+            'SELECT HOUR(enrollment_date) AS bucket, COUNT(*) AS total
+             FROM enrollments
+             WHERE enrollment_date >= ? AND enrollment_date < ?
+             GROUP BY bucket ORDER BY bucket ASC'
+        );
         $stmt->execute([$filterStart->format('Y-m-d H:i:s'), $filterEnd->format('Y-m-d H:i:s')]);
-        $raw = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $map = [];
-        foreach ($raw as $row) {
-            $map[(int)$row['h']] = (int)$row['total'];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $map[(int)$row['bucket']] = (int)$row['total'];
         }
         for ($i = 0; $i < 24; $i++) {
-            $label = str_pad((string)$i, 2, '0', STR_PAD_LEFT) . ':00';
-            $enrollmentsByMonth[] = ['label' => $label, 'value' => $map[$i] ?? 0];
+            $enrollmentsSeries[] = ['label' => str_pad((string)$i, 2, '0', STR_PAD_LEFT) . ':00', 'value' => $map[$i] ?? 0];
         }
     } elseif ($range === 'year') {
-        $stmt = $pdo->prepare("
-            SELECT DATE_FORMAT(enrollment_date, '%Y-%m') AS ym, COUNT(*) AS total
-            FROM Enrollments
-            WHERE enrollment_date >= ? AND enrollment_date < ?
-            GROUP BY ym
-            ORDER BY ym ASC
-        ");
+        $stmt = $pdo->prepare(
+            "SELECT DATE_FORMAT(enrollment_date, '%Y-%m') AS bucket, COUNT(*) AS total
+             FROM enrollments
+             WHERE enrollment_date >= ? AND enrollment_date < ?
+             GROUP BY bucket ORDER BY bucket ASC"
+        );
         $stmt->execute([$filterStart->format('Y-m-d H:i:s'), $filterEnd->format('Y-m-d H:i:s')]);
-        $raw = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $map = [];
-        foreach ($raw as $row) {
-            $map[$row['ym']] = (int)$row['total'];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $map[(string)$row['bucket']] = (int)$row['total'];
         }
         for ($m = 1; $m <= 12; $m++) {
             $key = $filterStart->format('Y') . '-' . str_pad((string)$m, 2, '0', STR_PAD_LEFT);
-            $label = date('M', strtotime($key . '-01'));
-            $enrollmentsByMonth[] = ['label' => $label, 'value' => $map[$key] ?? 0];
+            $enrollmentsSeries[] = ['label' => date('M', strtotime($key . '-01')), 'value' => $map[$key] ?? 0];
         }
     } else {
-        $stmt = $pdo->prepare("
-            SELECT DATE(enrollment_date) AS d, COUNT(*) AS total
-            FROM Enrollments
-            WHERE enrollment_date >= ? AND enrollment_date < ?
-            GROUP BY d
-            ORDER BY d ASC
-        ");
+        $stmt = $pdo->prepare(
+            'SELECT DATE(enrollment_date) AS bucket, COUNT(*) AS total
+             FROM enrollments
+             WHERE enrollment_date >= ? AND enrollment_date < ?
+             GROUP BY bucket ORDER BY bucket ASC'
+        );
         $stmt->execute([$filterStart->format('Y-m-d H:i:s'), $filterEnd->format('Y-m-d H:i:s')]);
-        $raw = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $map = [];
-        foreach ($raw as $row) {
-            $map[$row['d']] = (int)$row['total'];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $map[(string)$row['bucket']] = (int)$row['total'];
         }
         $daysInMonth = (int)$filterStart->format('t');
         for ($d = 1; $d <= $daysInMonth; $d++) {
             $key = $filterStart->format('Y-m') . '-' . str_pad((string)$d, 2, '0', STR_PAD_LEFT);
-            $enrollmentsByMonth[] = ['label' => (string)$d, 'value' => $map[$key] ?? 0];
+            $enrollmentsSeries[] = ['label' => (string)$d, 'value' => $map[$key] ?? 0];
         }
     }
 
-    $stmt = $pdo->prepare("
-        SELECT e.enrollment_id, u.full_name, c.class_name, e.transaction_status, e.enrollment_date
-        FROM Enrollments e
-        LEFT JOIN Users u ON u.user_id = e.user_id
-        LEFT JOIN Classes c ON c.class_id = e.class_id
-        WHERE e.enrollment_date >= ? AND e.enrollment_date < ?
-        ORDER BY e.enrollment_id DESC
-        LIMIT 8
-    ");
+    $stmt = $pdo->prepare(
+        'SELECT e.enrollment_id, u.full_name, c.class_name, e.transaction_status, e.enrollment_date
+         FROM enrollments e
+         LEFT JOIN users u ON u.user_id = e.user_id
+         LEFT JOIN classes c ON c.class_id = e.class_id
+         WHERE e.enrollment_date >= ? AND e.enrollment_date < ?
+         ORDER BY e.enrollment_id DESC
+         LIMIT 8'
+    );
     $stmt->execute([$filterStart->format('Y-m-d H:i:s'), $filterEnd->format('Y-m-d H:i:s')]);
     $recentEnrollments = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    $stmt = $pdo->prepare("
-        SELECT s.submission_id, a.title AS assignment_title, u.full_name, s.submission_date, s.grade
-        FROM Assignment_Submissions s
-        LEFT JOIN Assignments a ON a.assignment_id = s.assignment_id
-        LEFT JOIN Users u ON u.user_id = s.user_id
-        WHERE s.submission_date >= ? AND s.submission_date < ?
-        ORDER BY s.submission_id DESC
-        LIMIT 8
-    ");
+    $stmt = $pdo->prepare(
+        'SELECT s.submission_id, a.title AS assignment_title, u.full_name, s.submission_date, s.grade
+         FROM assignment_submissions s
+         LEFT JOIN assignments a ON a.assignment_id = s.assignment_id
+         LEFT JOIN users u ON u.user_id = s.user_id
+         WHERE s.submission_date >= ? AND s.submission_date < ?
+         ORDER BY s.submission_id DESC
+         LIMIT 8'
+    );
     $stmt->execute([$filterStart->format('Y-m-d H:i:s'), $filterEnd->format('Y-m-d H:i:s')]);
     $recentSubmissions = $stmt->fetchAll(PDO::FETCH_ASSOC);
-} catch (PDOException $e) {
-    error_log('Admin reports load failed: ' . $e->getMessage());
+} catch (PDOException $ex) {
+    error_log('Admin reports load failed: ' . $ex->getMessage());
     $loadError = 'Unable to load reports right now.';
 }
+
+$exportEnrollUrl = $basePath . '/admin/reports.php?' . http_build_query([
+    'export' => 'enrollments',
+    'range' => $range,
+    'date' => $filterDate->format('Y-m-d'),
+]);
 
 include __DIR__ . '/layout/header.php';
 include __DIR__ . '/layout/sidebar.php';
@@ -233,56 +246,52 @@ include __DIR__ . '/layout/sidebar.php';
     <main>
         <div style="margin-bottom:12px;">
             <p class="muted" style="margin:0;">Admin / Reports</p>
-            <h1 style="margin:0;">Reports & Analytics</h1>
+            <h1 style="margin:0;">Reports &amp; Analytics</h1>
         </div>
 
-        <?php if ($message !== ''): ?>
-            <div class="card" id="flash-msg" style="margin-bottom:14px; background:<?php echo $messageType === 'error' ? '#fef2f2' : '#ecfdf3'; ?>; color:<?php echo $messageType === 'error' ? '#b91c1c' : '#15803d'; ?>; border:1px solid <?php echo $messageType === 'error' ? '#fee2e2' : '#d1fae5'; ?>;">
-                <?php echo htmlspecialchars($message); ?>
+        <?php if ($flash): ?>
+            <div class="flash <?php echo $flash['type'] === 'success' ? 'flash-success' : 'flash-error'; ?>" data-flash>
+                <?php echo e($flash['message']); ?>
             </div>
-            <script>
-                setTimeout(function () {
-                    var el = document.getElementById('flash-msg');
-                    if (el) el.style.display = 'none';
-                }, 3000);
-            </script>
+        <?php endif; ?>
+        <?php if ($loadError !== ''): ?>
+            <div class="flash flash-error"><?php echo e($loadError); ?></div>
         <?php endif; ?>
 
         <div class="grid cards-3" style="margin-bottom:14px;">
             <div class="card">
                 <p class="muted" style="margin:0;">Users</p>
-                <h2 style="margin:4px 0 0;"><?php echo htmlspecialchars($stats['users']); ?></h2>
-                <div class="muted" style="font-size:12px;">Admins: <?php echo htmlspecialchars($stats['admins']); ?> ,Teachers: <?php echo htmlspecialchars($stats['teachers']); ?> ,Students: <?php echo htmlspecialchars($stats['students']); ?></div>
+                <h2 style="margin:4px 0 0;"><?php echo e($stats['users']); ?></h2>
+                <div class="muted" style="font-size:12px;">Admins: <?php echo e($stats['admins']); ?>, Teachers: <?php echo e($stats['teachers']); ?>, Students: <?php echo e($stats['students']); ?></div>
             </div>
             <div class="card">
                 <p class="muted" style="margin:0;">Classes</p>
-                <h2 style="margin:4px 0 0;"><?php echo htmlspecialchars($stats['classes']); ?></h2>
-                <div class="muted" style="font-size:12px;">Enrollments: <?php echo htmlspecialchars($stats['enrollments']); ?> (Pending: <?php echo htmlspecialchars($stats['pending_enrollments']); ?>)</div>
+                <h2 style="margin:4px 0 0;"><?php echo e($stats['classes']); ?></h2>
+                <div class="muted" style="font-size:12px;">Enrollments: <?php echo e($stats['enrollments']); ?> (Pending: <?php echo e($stats['pending_enrollments']); ?>)</div>
             </div>
             <div class="card">
                 <p class="muted" style="margin:0;">Content</p>
-                <h2 style="margin:4px 0 0;"><?php echo htmlspecialchars($stats['assignments'] + $stats['quizzes'] + $stats['materials']); ?></h2>
-                <div class="muted" style="font-size:12px;">Assignments: <?php echo htmlspecialchars($stats['assignments']); ?> ,Quizzes: <?php echo htmlspecialchars($stats['quizzes']); ?> ,Materials: <?php echo htmlspecialchars($stats['materials']); ?> ,Announcements: <?php echo htmlspecialchars($stats['announcements']); ?></div>
+                <h2 style="margin:4px 0 0;"><?php echo e($stats['lessons'] + $stats['assignments'] + $stats['quizzes'] + $stats['materials'] + $stats['announcements']); ?></h2>
+                <div class="muted" style="font-size:12px;">Lessons: <?php echo e($stats['lessons']); ?>, Assignments: <?php echo e($stats['assignments']); ?>, Quizzes: <?php echo e($stats['quizzes']); ?>, Materials: <?php echo e($stats['materials']); ?>, Announcements: <?php echo e($stats['announcements']); ?></div>
             </div>
         </div>
 
         <div class="grid cards-3" style="margin-bottom:14px;">
             <div class="card">
                 <p class="muted" style="margin:0;">Engagement</p>
-                <h2 style="margin:4px 0 0;"><?php echo htmlspecialchars($stats['assignment_submissions'] + $stats['quiz_submissions'] + $stats['messages']); ?></h2>
-                <div class="muted" style="font-size:12px;">Assignment submissions: <?php echo htmlspecialchars($stats['assignment_submissions']); ?> ,Quiz submissions: <?php echo htmlspecialchars($stats['quiz_submissions']); ?> ,Messages: <?php echo htmlspecialchars($stats['messages']); ?></div>
+                <h2 style="margin:4px 0 0;"><?php echo e($stats['assignment_submissions'] + $stats['quiz_submissions'] + $stats['messages'] + $stats['contact']); ?></h2>
+                <div class="muted" style="font-size:12px;">Assignment submissions: <?php echo e($stats['assignment_submissions']); ?>, Quiz submissions: <?php echo e($stats['quiz_submissions']); ?>, Messages: <?php echo e($stats['messages']); ?>, Contact: <?php echo e($stats['contact']); ?></div>
             </div>
             <div class="card">
                 <p class="muted" style="margin:0;">Exports</p>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px;">
-                    <a class="button" href="<?php echo htmlspecialchars($basePath . '/admin/reports.php?export=users'); ?>">Export Users (CSV)</a>
-                    <a class="button" href="<?php echo htmlspecialchars($basePath . '/admin/reports.php?export=classes'); ?>">Export Classes (CSV)</a>
-                    <a class="button" href="<?php echo htmlspecialchars($basePath . '/admin/reports.php?export=enrollments'); ?>">Export Enrollments (CSV)</a>
+                    <a class="button" href="<?php echo e($basePath . '/admin/reports.php?export=users'); ?>">Export Users (all)</a>
+                    <a class="button" href="<?php echo e($basePath . '/admin/reports.php?export=classes'); ?>">Export Classes (all)</a>
+                    <a class="button" href="<?php echo e($exportEnrollUrl); ?>">Export Enrollments (<?php echo e($range); ?>)</a>
                 </div>
             </div>
         </div>
 
-        
         <div class="card" style="margin-bottom:14px;">
             <form method="get" style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap;">
                 <div style="display:flex; flex-direction:column; gap:4px; min-width:160px;">
@@ -295,11 +304,11 @@ include __DIR__ . '/layout/sidebar.php';
                 </div>
                 <div style="display:flex; flex-direction:column; gap:4px; min-width:180px;">
                     <label class="muted" style="font-size:12px;">Date</label>
-                    <input type="date" name="date" value="<?php echo htmlspecialchars($filterDate->format('Y-m-d')); ?>" style="padding:8px 10px; border:1px solid #d1d5db; border-radius:8px;">
+                    <input type="date" name="date" value="<?php echo e($filterDate->format('Y-m-d')); ?>" style="padding:8px 10px; border:1px solid #d1d5db; border-radius:8px;">
                 </div>
                 <div style="display:flex; gap:8px; align-items:center; margin-left:auto;">
                     <button class="button" type="submit">Apply</button>
-                    <a class="button" style="background:#6b7280;" href="<?php echo htmlspecialchars($basePath . '/admin/reports.php'); ?>">Reset</a>
+                    <a class="button" style="background:#6b7280;" href="<?php echo e($basePath . '/admin/reports.php'); ?>">Reset</a>
                 </div>
             </form>
             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
@@ -310,106 +319,78 @@ include __DIR__ . '/layout/sidebar.php';
             </div>
         </div>
 
-        <div class="section two-col">
-            <div class="card report-section" data-report="line">
-                <h3 style="margin-top:0;">Enrollments by <?php echo htmlspecialchars($rangeLabel); ?></h3>
-                <canvas id="enrollments-line" height="140"></canvas>
-            </div>
+        <div class="section card report-section" data-report="line">
+            <h3 style="margin-top:0;">Enrollments by <?php echo e($range); ?> (<?php echo e($filterStart->format('M d, Y')); ?> &ndash; <?php echo e($filterEnd->modify('-1 day')->format('M d, Y')); ?>)</h3>
+            <canvas id="enrollments-chart" width="900" height="280" style="width:100%; height:260px; display:block;"></canvas>
         </div>
 
-        <div class="section two-col">
-            <div class="card report-section" data-report="top-classes">
-                <div class="row" style="margin-bottom:8px;">
-                    <h3 style="margin:0;">Top Classes (by students)</h3>
-                    <span class="muted"><?php echo htmlspecialchars(count($topClasses)); ?> items</span>
-                </div>
-                <?php if ($topClasses): ?>
-                    <div style="overflow-x:auto;">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Class</th>
-                                    <th>Year</th>
-                                    <th>Students</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($topClasses as $c): ?>
-                                    <tr>
-                                        <td><?php echo htmlspecialchars($c['class_name']); ?></td>
-                                        <td><?php echo htmlspecialchars($c['year']); ?></td>
-                                        <td><?php echo htmlspecialchars($c['students']); ?></td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                <?php else: ?>
-                    <p class="muted" style="margin:0;">No classes found.</p>
-                <?php endif; ?>
+        <div class="section card report-section" data-report="top-classes">
+            <div class="row" style="margin-bottom:8px;">
+                <h3 style="margin:0;">Top Classes (all-time by students)</h3>
+                <span class="muted"><?php echo e(count($topClasses)); ?> items</span>
             </div>
+            <?php if ($topClasses): ?>
+                <div style="overflow-x:auto;">
+                    <table>
+                        <thead><tr><th>Class</th><th>Year</th><th>Students</th></tr></thead>
+                        <tbody>
+                            <?php foreach ($topClasses as $c): ?>
+                                <tr>
+                                    <td><?php echo e($c['class_name']); ?></td>
+                                    <td><?php echo e($c['year']); ?></td>
+                                    <td><?php echo e($c['students']); ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php else: ?>
+                <p class="muted" style="margin:0;">No classes found.</p>
+            <?php endif; ?>
+        </div>
 
-            <div class="card report-section" data-report="recent-enrollments">
-                <div class="row" style="margin-bottom:8px;">
-                    <h3 style="margin:0;">Recent Enrollments</h3>
-                    <span class="muted"><?php echo htmlspecialchars(count($recentEnrollments)); ?> items</span>
-                </div>
-                <?php if ($recentEnrollments): ?>
-                    <div style="overflow-x:auto;">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Student</th>
-                                    <th>Class</th>
-                                    <th>Status</th>
-                                    <th>Date</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($recentEnrollments as $en): ?>
-                                    <?php
-                                        $status = strtolower($en['transaction_status'] ?? 'pending');
-                                        $label = ucfirst($status);
-                                    ?>
-                                    <tr>
-                                        <td><?php echo htmlspecialchars($en['full_name'] ?? 'User'); ?></td>
-                                        <td><?php echo htmlspecialchars($en['class_name']); ?></td>
-                                        <td><?php echo htmlspecialchars($label); ?></td>
-                                        <td><?php echo htmlspecialchars($en['enrollment_date']); ?></td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                <?php else: ?>
-                    <p class="muted" style="margin:0;">No enrollments found.</p>
-                <?php endif; ?>
+        <div class="section card report-section" data-report="recent-enrollments">
+            <div class="row" style="margin-bottom:8px;">
+                <h3 style="margin:0;">Recent Enrollments (selected <?php echo e($range); ?>)</h3>
+                <span class="muted"><?php echo e(count($recentEnrollments)); ?> items</span>
             </div>
+            <?php if ($recentEnrollments): ?>
+                <div style="overflow-x:auto;">
+                    <table>
+                        <thead><tr><th>Student</th><th>Class</th><th>Status</th><th>Date</th></tr></thead>
+                        <tbody>
+                            <?php foreach ($recentEnrollments as $en): ?>
+                                <tr>
+                                    <td><?php echo e($en['full_name'] ?: 'User'); ?></td>
+                                    <td><?php echo e($en['class_name'] ?? '-'); ?></td>
+                                    <td><?php echo e(ucfirst(strtolower((string)($en['transaction_status'] ?? 'pending')))); ?></td>
+                                    <td><?php echo e($en['enrollment_date'] ?? '-'); ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php else: ?>
+                <p class="muted" style="margin:0;">No enrollments found.</p>
+            <?php endif; ?>
         </div>
 
         <div class="section card report-section" data-report="recent-submissions">
             <div class="row" style="margin-bottom:8px;">
-                <h3 style="margin:0;">Recent Assignment Submissions</h3>
-                <span class="muted"><?php echo htmlspecialchars(count($recentSubmissions)); ?> items</span>
+                <h3 style="margin:0;">Recent Assignment Submissions (selected <?php echo e($range); ?>)</h3>
+                <span class="muted"><?php echo e(count($recentSubmissions)); ?> items</span>
             </div>
             <?php if ($recentSubmissions): ?>
                 <div style="overflow-x:auto;">
                     <table>
-                        <thead>
-                            <tr>
-                                <th>Assignment</th>
-                                <th>Student</th>
-                                <th>Date</th>
-                                <th>Grade</th>
-                            </tr>
-                        </thead>
+                        <thead><tr><th>Assignment</th><th>Student</th><th>Date</th><th>Grade</th></tr></thead>
                         <tbody>
                             <?php foreach ($recentSubmissions as $s): ?>
                                 <tr>
-                                    <td><?php echo htmlspecialchars($s['assignment_title']); ?></td>
-                                    <td><?php echo htmlspecialchars($s['full_name']); ?></td>
-                                    <td><?php echo htmlspecialchars($s['submission_date']); ?></td>
-                                    <td><?php echo htmlspecialchars($s['grade'] ?? 'â€”'); ?></td>
+                                    <td><?php echo e($s['assignment_title'] ?? '-'); ?></td>
+                                    <td><?php echo e($s['full_name'] ?? '-'); ?></td>
+                                    <td><?php echo e($s['submission_date'] ?? '-'); ?></td>
+                                    <td><?php echo e($s['grade'] !== null ? $s['grade'] : '—'); ?></td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -421,7 +402,6 @@ include __DIR__ . '/layout/sidebar.php';
         </div>
     </main>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
 (function () {
     var toggles = Array.prototype.slice.call(document.querySelectorAll('[data-report-toggle]'));
@@ -432,10 +412,66 @@ include __DIR__ . '/layout/sidebar.php';
         });
         toggles.forEach(function (btn) {
             var active = btn.getAttribute('data-report-toggle') === key;
-            btn.style.background = active ? '#4f46e5' : '';
-            btn.style.color = active ? '#fff' : '';
+            btn.style.background = active ? '#4f46e5' : '#e5e7eb';
+            btn.style.color = active ? '#fff' : '#111827';
+        });
+        if (key === 'line') drawChart();
+    }
+
+    var series = <?php echo json_encode($enrollmentsSeries, JSON_HEX_TAG | JSON_HEX_AMP); ?>;
+    function drawChart() {
+        var canvas = document.getElementById('enrollments-chart');
+        if (!canvas || !canvas.getContext) return;
+        var rect = canvas.getBoundingClientRect();
+        var w = Math.max(300, Math.floor(rect.width || 800));
+        var h = 260;
+        canvas.width = w;
+        canvas.height = h;
+        var ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, w, h);
+
+        var padL = 40, padR = 16, padT = 18, padB = 34;
+        var plotW = w - padL - padR;
+        var plotH = h - padT - padB;
+        var maxVal = 1;
+        series.forEach(function (p) { if (p.value > maxVal) maxVal = p.value; });
+
+        ctx.strokeStyle = '#e5e7eb';
+        ctx.lineWidth = 1;
+        ctx.font = '11px Arial, sans-serif';
+        ctx.fillStyle = '#6b7280';
+
+        for (var g = 0; g <= 4; g++) {
+            var y = padT + (plotH * g / 4);
+            var val = Math.round(maxVal * (4 - g) / 4);
+            ctx.beginPath();
+            ctx.moveTo(padL, y);
+            ctx.lineTo(w - padR, y);
+            ctx.stroke();
+            ctx.textAlign = 'right';
+            ctx.fillText(String(val), padL - 6, y + 4);
+        }
+
+        if (!series.length) return;
+        var barGap = 4;
+        var step = plotW / series.length;
+        var barW = Math.max(4, step - barGap);
+        var labelEvery = Math.max(1, Math.ceil(series.length / 12));
+
+        series.forEach(function (p, i) {
+            var bh = maxVal > 0 ? (p.value / maxVal) * plotH : 0;
+            var x = padL + i * step + (step - barW) / 2;
+            var y = padT + plotH - bh;
+            ctx.fillStyle = '#4f46e5';
+            ctx.fillRect(x, y, barW, bh);
+            if (i % labelEvery === 0) {
+                ctx.fillStyle = '#6b7280';
+                ctx.textAlign = 'center';
+                ctx.fillText(String(p.label), padL + i * step + step / 2, h - 10);
+            }
         });
     }
+
     if (toggles.length && sections.length) {
         toggles.forEach(function (btn) {
             btn.addEventListener('click', function () {
@@ -444,33 +480,7 @@ include __DIR__ . '/layout/sidebar.php';
         });
         setActive(toggles[0].getAttribute('data-report-toggle'));
     }
-
-    var lineEl = document.getElementById('enrollments-line');
-    if (!lineEl) return;
-
-    var enrollmentsByMonth = <?php echo json_encode($enrollmentsByMonth); ?>;
-    var lineLabels = enrollmentsByMonth.map(function (r) { return r.label; });
-    var lineData = enrollmentsByMonth.map(function (r) { return r.value; });
-    new Chart(lineEl, {
-        type: 'line',
-        data: {
-            labels: lineLabels,
-            datasets: [{
-                label: 'Enrollments',
-                data: lineData,
-                borderColor: '#4f46e5',
-                backgroundColor: 'rgba(79,70,229,0.15)',
-                tension: 0.35,
-                fill: true
-            }]
-        },
-        options: {
-            responsive: true,
-            plugins: { legend: { display: false } },
-            scales: { y: { beginAtZero: true } }
-        }
-    });
-
+    window.addEventListener('resize', drawChart);
 })();
 </script>
 <?php include __DIR__ . '/layout/footer.php'; ?>

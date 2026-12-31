@@ -1,144 +1,75 @@
 <?php
-require_once __DIR__ . '/db.php';
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
+require_once __DIR__ . '/includes/bootstrap.php';
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+    redirect_to($basePath . '/?register=open');
 }
 
-$basePath = rtrim(str_replace(
-    '\\',
-    '/',
-    dirname($_SERVER['SCRIPT_NAME'] ?? '')
-), '/');
-if ($basePath === '/')
-    $basePath = '';
+$name = trim(strip_tags((string)($_POST['name'] ?? '')));
+$phone = trim(strip_tags((string)($_POST['phone'] ?? '')));
+$email = strtolower(trim((string)($_POST['email'] ?? '')));
+$password = (string)($_POST['password'] ?? '');
+$confirmPassword = (string)($_POST['confirm_password'] ?? '');
+$csrf = (string)($_POST['csrf_token'] ?? '');
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: ' . $basePath .
-        '/?register=open');
-    exit;
-}
-
-$name = trim($_POST['name'] ?? '');
-$phone = trim($_POST['phone'] ?? '');
-$email = strtolower(trim($_POST['email'] ?? ''));
-$password = $_POST['password'] ?? '';
-$confirmPassword = $_POST['confirm_password'] ?? '';
-$csrf = $_POST['csrf_token'] ?? '';
+// Never persist plaintext passwords in session.
 $oldRegisterPayload = [
     'name' => $name,
     'phone' => $phone,
     'email' => $email,
-    'password' => $password,
-    'confirm_password' => $confirmPassword,
 ];
 
-// CSRF check
-if (
-    empty($csrf) || empty($_SESSION['csrf_token']) ||
-    !hash_equals($_SESSION['csrf_token'], $csrf)
-) {
+if (!verify_csrf($csrf)) {
     $_SESSION['old_register'] = $oldRegisterPayload;
-    header('Location: ' . $basePath .
-        '/?register=csrf');
-    exit;
+    redirect_to($basePath . '/?register=csrf');
 }
 
-// basic validation
-$name = strip_tags($name);
-$phone = strip_tags($phone);
-if (
-    $name === '' || $phone === '' || $email === '' ||
-    $password === '' || $confirmPassword === ''
-) {
+if ($name === '' || $phone === '' || $email === '' || $password === '' || $confirmPassword === '') {
     $_SESSION['old_register'] = $oldRegisterPayload;
-    header('Location: ' . $basePath .
-        '/?register=missing');
-    exit;
+    redirect_to($basePath . '/?register=missing');
 }
 
 if (mb_strlen($name) < 2 || mb_strlen($name) > 255) {
     $_SESSION['old_register'] = $oldRegisterPayload;
-    header('Location: ' . $basePath .
-        '/?register=invalid_name');
-    exit;
+    redirect_to($basePath . '/?register=invalid_name');
 }
 
-if (!preg_match('/^[0-9+\\-()\\s]{7,20}$/', $phone)) {
+if (!preg_match('/^[0-9+\-()\s]{7,20}$/', $phone)) {
     $_SESSION['old_register'] = $oldRegisterPayload;
-    header('Location: ' . $basePath .
-        '/?register=invalid_phone');
-    exit;
+    redirect_to($basePath . '/?register=invalid_phone');
 }
 
 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
     $_SESSION['old_register'] = $oldRegisterPayload;
-    header('Location: ' . $basePath .
-        '/?register=invalid_email');
-    exit;
+    redirect_to($basePath . '/?register=invalid_email');
 }
 
-if (
-    strlen($password) < 8
-    || !preg_match('/[A-Z]/', $password)
-    || !preg_match('/[a-z]/', $password)
-    || !preg_match(
-        '/[^A-Za-z0-9]/',
-        $password
-    )
-) {
+if (!is_strong_password($password)) {
     $_SESSION['old_register'] = $oldRegisterPayload;
-    header('Location: ' . $basePath .
-        '/?register=weak_password');
-    exit;
-}
-if ($password !== $confirmPassword) {
-    $_SESSION['old_register'] = $oldRegisterPayload;
-    header('Location: ' . $basePath .
-        '/?register=password_mismatch');
-    exit;
+    redirect_to($basePath . '/?register=weak_password');
 }
 
-$stmt = $pdo->prepare('SELECT user_id FROM Users 
-WHERE email = ? LIMIT 1');
-$stmt->execute([$email]);
-if ($stmt->fetch()) {
+if (!hash_equals($password, $confirmPassword)) {
     $_SESSION['old_register'] = $oldRegisterPayload;
-    header('Location: ' . $basePath .
-        '/?register=exists');
-    exit;
+    redirect_to($basePath . '/?register=password_mismatch');
 }
 
-$hash = password_hash(
-    $password,
-    PASSWORD_DEFAULT
-);
-$role = 'student';
 try {
-    $stmt = $pdo->prepare('INSERT INTO Users 
-    (full_name, phone, email, password, role) VALUES
-     (?, ?, ?, ?, ?)');
-    $stmt->execute([
-        $name,
-        $phone,
-        $email,
-        $hash,
-        $role
-    ]);
-    $id = $pdo->lastInsertId();
-} catch (PDOException $e) {
-    error_log('Registration insert failed: ' .
-        $e->getMessage());
+    $stmt = $pdo->prepare('SELECT user_id FROM users WHERE email = ? LIMIT 1');
+    $stmt->execute([$email]);
+    if ($stmt->fetch()) {
+        $_SESSION['old_register'] = $oldRegisterPayload;
+        redirect_to($basePath . '/?register=exists');
+    }
+
+    $hash = password_hash($password, PASSWORD_DEFAULT);
+    $stmt = $pdo->prepare('INSERT INTO users (full_name, phone, email, password, role) VALUES (?, ?, ?, ?, ?)');
+    $stmt->execute([$name, $phone, $email, $hash, 'student']);
+} catch (PDOException $ex) {
+    error_log('Registration insert failed: ' . $ex->getMessage());
     $_SESSION['old_register'] = $oldRegisterPayload;
-    header('Location: ' . $basePath .
-        '/?register=error');
-    exit;
+    redirect_to($basePath . '/?register=error');
 }
 
-// clear persisted form values
-if (isset($_SESSION['old_register']))
-    unset($_SESSION['old_register']);
-
-// redirect to login modal with success message
-header('Location: ' . $basePath .
-    '/?login=open&register=success');
-exit;
+unset($_SESSION['old_register']);
+redirect_to($basePath . '/?login=open&register=success');

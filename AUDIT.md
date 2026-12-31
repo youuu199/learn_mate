@@ -156,28 +156,28 @@ While `login.php`, `register.php`, `index.php`, `user/profile.php`, `user/contac
 ## 4. Suggested Implementation Phases
 
 ### Phase 1: Critical Security Fixes
-- [ ] Harden all file upload handlers (`finfo_file()`, MIME-to-extension allowlist, random filenames) and check enrollment before saving receipt uploads
-- [ ] Add `uploads/.htaccess` to block PHP execution and serve private files through an authenticated download endpoint
-- [ ] Add CSRF token generation & validation to every POST handler in `admin/` and `teacher/`, plus switch logout to POST with CSRF
-- [ ] Stop storing/echoing plaintext passwords in `login.php`, `register.php`, and `user/header.php`
-- [ ] Validate URL schemes (`http`/`https`/local `uploads/`) on all rendered links and prevent student notes from hijacking `File:` download links
-- [ ] Sanitize CSV exports against formula injection in `admin/reports.php`
-- [ ] Fix GET IDOR in `teacher/messages.php`, align password policy & regenerate session in `user/profile.php`, add generic login error & IP/DB rate limiting, and guard layout partials
+- [x] Harden all file upload handlers (`finfo_file()`, MIME-to-extension allowlist, random filenames) and check enrollment before saving receipt uploads
+- [x] Add `uploads/.htaccess` to block PHP execution and serve private files through an authenticated download endpoint (`download.php`)
+- [x] Add CSRF token generation & validation to every POST handler in `admin/` and `teacher/`, plus switch logout to POST with CSRF
+- [x] Stop storing/echoing plaintext passwords in `login.php`, `register.php`, and `user/header.php`
+- [x] Validate URL schemes (`http`/`https`/local `uploads/`) on all rendered links and prevent student notes from hijacking `File:` download links
+- [x] Sanitize CSV exports against formula injection in `admin/reports.php`
+- [x] Fix GET IDOR in `teacher/messages.php`, align password policy & regenerate session in `user/profile.php`, add generic login error & IP-based rate limiting, and guard layout partials
 
 ### Phase 2: Broken Features & Schema Fixes
-- [ ] Fix `admin/content.php` mixed PDO placeholders (broken search) and add feedback/lessons moderation tabs
-- [ ] Fix `user/courses.php` category filter typo (`at` → `cat`) and `user/header.php` logo link (`/index.php`)
-- [ ] Fix `admin/classes.php` and `teacher/class-manage.php` `NOT NULL` schema violations (`class_price`, `categories`)
-- [ ] Fix `teacher/materials.php` PDF editing without re-upload and remove orphaned files on update/delete
-- [ ] Remove/redirect broken `teacher/assignment-submissions.php` and `teacher/grades.php`, and fix `teacher/class-manage.php` link to `assignment-requests.php`
-- [ ] Standardize table/DB names to lowercase across PHP queries and repair corrupted seed hashes & shifted `quiz_answers` in `learnmate.sql`
-- [ ] Align certificate eligibility rules across `course-detail.php`, `certificates.php`, and `certificate.php`
-- [ ] Fix rejected enrollment re-apply flow, announcement visibility, lesson ordering (`ASC`), short-answer quiz handling, and assignment resubmission feedback/grade handling
-- [ ] Fix overwritten admin error banners, debug alert in `admin/enrollments.php`, PHP 8.2 `null` deprecations, broken HTML/pagination, and mojibake strings
+- [x] Fix `admin/content.php` mixed PDO placeholders (broken search) and add feedback/lessons moderation tabs
+- [x] Fix `user/courses.php` category filter typo (`at` → `cat`) and `user/header.php` logo link (`/index.php`)
+- [x] Fix `admin/classes.php` and `teacher/class-manage.php` `NOT NULL` schema violations (`class_price`, `categories`)
+- [x] Fix `teacher/materials.php` PDF editing without re-upload and remove orphaned files on update/delete
+- [x] Remove broken `teacher/assignment-submissions.php` and `teacher/grades.php`, and fix `teacher/class-manage.php` link to `assignment-requests.php`
+- [x] Standardize table/DB names to lowercase across PHP queries and repair corrupted seed hashes & shifted `quiz_answers` in `learnmate.sql`
+- [x] Align certificate eligibility rules across `course-detail.php`, `certificates.php`, and `certificate.php`
+- [x] Fix rejected enrollment re-apply flow, announcement visibility, lesson ordering (`ASC`), short-answer quiz handling, and assignment resubmission feedback/grade handling
+- [x] Fix overwritten admin error banners, debug alert in `admin/enrollments.php`, PHP 8.2+/8.4 `null` deprecations, broken HTML/pagination, and mojibake strings
 
 ### Phase 3: Architecture, Schema Normalization & Cleanup
-- [ ] Delete dead/duplicate files (`user/lucture.php`, `user/main.js`, redundant teacher grading pages) and add `.gitignore`
-- [ ] Normalize `learnmate.sql` (`assignment_submissions` columns, `transaction_status` ENUM, `UNIQUE` indexes, FK cascade/restrict rules, `contact.subject`)
-- [ ] Move DB config to `.env`, add `charset=utf8mb4` + `ATTR_EMULATE_PREPARES => false`, and hide raw DB errors
-- [ ] Create shared `includes/` helpers and `teacher/_common.php`; refactor `user/course-detail.php`
-- [ ] Consolidate redundant `COUNT(*)` / `information_schema` queries, stream CSV exports with `fputcsv()`, move course/instructor search to SQL, and replace Tailwind Play CDN with a compiled stylesheet
+- [x] Delete dead/duplicate files (`user/lucture.php`, `user/main.js`, redundant teacher grading pages) and add `.gitignore`
+- [x] Normalize `learnmate.sql` (`assignment_submissions` columns, `transaction_status` ENUM, `UNIQUE` indexes, FK cascade/restrict rules, `contact.subject`) + add `migrations/upgrade_v2.sql`
+- [x] Move DB config to `.env` (`.env.example`), add `charset=utf8mb4` + `ATTR_EMULATE_PREPARES => false`, and hide raw DB errors
+- [x] Create shared `includes/` helpers (`bootstrap.php`, `course_actions.php`) and `teacher/_common.php`; refactor `user/course-detail.php`
+- [x] Consolidate redundant `COUNT(*)` / `information_schema` queries, stream CSV exports with `fputcsv()`, move course/instructor search to SQL, and replace external Chart.js CDN with native Canvas chart (note: Tailwind Play CDN in `user/header.php` retained until a build pipeline is introduced)

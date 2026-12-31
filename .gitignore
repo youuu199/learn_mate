@@ -1,0 +1,20 @@
+# Environment & secrets
+.env
+
+# Dependencies & build
+node_modules/
+
+# Runtime uploads (keep .htaccess / .gitkeep)
+uploads/assignments/*
+uploads/transactions/*
+uploads/certificates/*
+uploads/materials/*
+uploads/classes/*
+!uploads/**/.htaccess
+!uploads/**/.gitkeep
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

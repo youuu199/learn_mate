@@ -1,11 +1,12 @@
 <?php
-require_once __DIR__ . '/header.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
+include __DIR__ . '/header.php';
 ?>
 
 <section class="bg-white py-16 px-6">
     <div class="max-w-4xl mx-auto">
         <h1 class="text-3xl md:text-4xl font-bold text-gray-900 mb-4">Privacy Policy</h1>
-        <p class="text-gray-600 mb-6">Effective date: <?php echo date('Y-m-d'); ?></p>
+        <p class="text-gray-600 mb-6">Effective date: <?php echo e(date('Y-m-d')); ?></p>
 
         <div class="space-y-6 text-gray-700 leading-relaxed">
             <div>

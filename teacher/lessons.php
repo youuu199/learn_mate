@@ -1,72 +1,77 @@
 <?php
-require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/_common.php';
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
-$scriptName = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '');
-$basePath = rtrim(str_replace('\\', '/', dirname(dirname($scriptName))), '/');
-if ($basePath === '/' || $basePath === '\\') $basePath = '';
-
-if (empty($_SESSION['user']) || ($_SESSION['user']['role'] ?? '') !== 'teacher') {
-    header('Location: ' . $basePath . '/?forbidden=1');
-    exit;
-}
-
-$teacherId = (int)($_SESSION['user']['id'] ?? 0);
-$message = '';
-$messageType = '';
 $filterClassId = isset($_GET['class_id']) ? (int)$_GET['class_id'] : 0;
-$search = trim($_GET['search'] ?? '');
+$search = trim((string)($_GET['search'] ?? ''));
 $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
 $perPage = 8;
 $totalRows = 0;
 $totalPages = 1;
 
-function lessonRedirect(string $basePath, array $params, string $flag): void
-{
-    $query = [];
-    if (!empty($params['page'])) $query['page'] = (int)$params['page'];
-    if (!empty($params['class_id'])) $query['class_id'] = (int)$params['class_id'];
-    if (!empty($params['search'])) $query['search'] = (string)$params['search'];
-    $query[$flag] = 1;
-    header('Location: ' . $basePath . '/teacher/lessons.php?' . http_build_query($query));
-    exit;
-}
+$lessonUrl = static function (array $params = []) use ($basePath, $filterClassId, $search, $page): string {
+    $q = array_filter(array_merge([
+        'page' => $page > 1 ? $page : null,
+        'class_id' => $filterClassId > 0 ? $filterClassId : null,
+        'search' => $search !== '' ? $search : null,
+    ], $params), static fn($v) => $v !== null && $v !== '');
+    return $basePath . '/teacher/lessons.php' . ($q ? '?' . http_build_query($q) : '');
+};
 
-// class options
 $classOptions = [];
 try {
-    $stmt = $pdo->prepare("SELECT class_id, class_name, year FROM Classes WHERE main_teacher_id = ? ORDER BY class_name");
+    $stmt = $pdo->prepare('SELECT class_id, class_name, year FROM classes WHERE main_teacher_id = ? ORDER BY class_name');
     $stmt->execute([$teacherId]);
     $classOptions = $stmt->fetchAll(PDO::FETCH_ASSOC);
-} catch (PDOException $e) {
-    error_log('Teacher lessons class options failed: ' . $e->getMessage());
+} catch (PDOException $ex) {
+    error_log('Teacher lessons class options failed: ' . $ex->getMessage());
 }
 
-// create lesson
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'create') {
-    $title = trim($_POST['lesson_title'] ?? '');
-    $description = trim($_POST['lesson_description'] ?? '');
-    $lessonDate = trim($_POST['lesson_date'] ?? '');
-    $classId = (int)($_POST['class_id'] ?? 0);
-    $youtubeLink = trim($_POST['youtube_link'] ?? '');
-    $pdfUrl = trim($_POST['pdf_url'] ?? '');
-    $imageUrl = trim($_POST['image_url'] ?? '');
-    $returnPage = (int)($_POST['return_page'] ?? 1);
-    $returnClass = (int)($_POST['return_class_id'] ?? 0);
-    $returnSearch = trim($_POST['return_search'] ?? '');
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    $action = (string)($_POST['action'] ?? '');
+    $returnPage = max(1, (int)($_POST['return_page'] ?? $page));
+    $returnClass = (int)($_POST['return_class_id'] ?? $filterClassId);
+    $returnSearch = trim((string)($_POST['return_search'] ?? $search));
+    $backUrl = $lessonUrl(['page' => $returnPage, 'class_id' => $returnClass > 0 ? $returnClass : null, 'search' => $returnSearch !== '' ? $returnSearch : null]);
 
-    if ($title === '' || $lessonDate === '' || $classId <= 0) {
-        $message = 'Title, date, and class are required.';
-        $messageType = 'error';
-    } else {
+    if (!verify_csrf((string)($_POST['csrf_token'] ?? ''))) {
+        set_flash('error', 'Invalid or expired security token. Please try again.');
+        redirect_to($backUrl);
+    }
+
+    if ($action === 'create' || $action === 'update') {
+        $lessonId = (int)($_POST['lesson_id'] ?? 0);
+        $title = trim((string)($_POST['lesson_title'] ?? ''));
+        $description = trim((string)($_POST['lesson_description'] ?? ''));
+        $lessonDate = trim((string)($_POST['lesson_date'] ?? ''));
+        $classId = (int)($_POST['class_id'] ?? 0);
+        $youtubeLink = trim((string)($_POST['youtube_link'] ?? ''));
+        $pdfUrl = trim((string)($_POST['pdf_url'] ?? ''));
+        $imageUrl = trim((string)($_POST['image_url'] ?? ''));
+
+        if ($title === '' || !is_valid_date($lessonDate) || $classId <= 0 || ($action === 'update' && $lessonId <= 0)) {
+            set_flash('error', 'Title, valid date (YYYY-MM-DD), and class are required.');
+            redirect_to($backUrl);
+        }
+        foreach (['YouTube link' => $youtubeLink, 'PDF URL' => $pdfUrl, 'Image URL' => $imageUrl] as $label => $u) {
+            if ($u !== '' && !is_valid_external_url($u)) {
+                set_flash('error', $label . ' must be a valid http(s) URL.');
+                redirect_to($backUrl);
+            }
+        }
+
         try {
-            $check = $pdo->prepare("SELECT 1 FROM Classes WHERE class_id = ? AND main_teacher_id = ? LIMIT 1");
+            $check = $pdo->prepare('SELECT 1 FROM classes WHERE class_id = ? AND main_teacher_id = ? LIMIT 1');
             $check->execute([$classId, $teacherId]);
-            if ($check->fetchColumn()) {
-                $stmt = $pdo->prepare("INSERT INTO Lessons (class_id, lesson_title, lesson_description, lesson_date, youtube_link, pdf_url, image_url, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+            if (!$check->fetchColumn()) {
+                set_flash('error', 'Invalid class selection.');
+                redirect_to($backUrl);
+            }
+
+            if ($action === 'create') {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO lessons (class_id, lesson_title, lesson_description, lesson_date, youtube_link, pdf_url, image_url, created_by)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+                );
                 $stmt->execute([
                     $classId,
                     $title,
@@ -75,49 +80,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
                     $youtubeLink === '' ? null : $youtubeLink,
                     $pdfUrl === '' ? null : $pdfUrl,
                     $imageUrl === '' ? null : $imageUrl,
-                    $teacherId
+                    $teacherId,
                 ]);
-                lessonRedirect($basePath, ['page' => $returnPage, 'class_id' => $returnClass, 'search' => $returnSearch], 'created');
+                set_flash('success', 'Lesson created.');
             } else {
-                $message = 'Invalid class selection.';
-                $messageType = 'error';
-            }
-        } catch (PDOException $e) {
-            error_log('Teacher lesson create failed: ' . $e->getMessage());
-            $message = 'Unable to create lesson.';
-            $messageType = 'error';
-        }
-    }
-}
-
-// update lesson
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'update') {
-    $lessonId = (int)($_POST['lesson_id'] ?? 0);
-    $title = trim($_POST['lesson_title'] ?? '');
-    $description = trim($_POST['lesson_description'] ?? '');
-    $lessonDate = trim($_POST['lesson_date'] ?? '');
-    $classId = (int)($_POST['class_id'] ?? 0);
-    $youtubeLink = trim($_POST['youtube_link'] ?? '');
-    $pdfUrl = trim($_POST['pdf_url'] ?? '');
-    $imageUrl = trim($_POST['image_url'] ?? '');
-    $returnPage = (int)($_POST['return_page'] ?? 1);
-    $returnClass = (int)($_POST['return_class_id'] ?? 0);
-    $returnSearch = trim($_POST['return_search'] ?? '');
-
-    if ($lessonId <= 0 || $title === '' || $lessonDate === '' || $classId <= 0) {
-        $message = 'Title, date, and class are required.';
-        $messageType = 'error';
-    } else {
-        try {
-            $check = $pdo->prepare("SELECT 1 FROM Classes WHERE class_id = ? AND main_teacher_id = ? LIMIT 1");
-            $check->execute([$classId, $teacherId]);
-            if ($check->fetchColumn()) {
-                $stmt = $pdo->prepare("
-                    UPDATE Lessons l
-                    JOIN Classes c ON c.class_id = l.class_id
-                    SET l.lesson_title = ?, l.lesson_description = ?, l.lesson_date = ?, l.class_id = ?, l.youtube_link = ?, l.pdf_url = ?, l.image_url = ?
-                    WHERE l.lesson_id = ? AND c.main_teacher_id = ?
-                ");
+                $stmt = $pdo->prepare(
+                    'UPDATE lessons l
+                     JOIN classes c ON c.class_id = l.class_id
+                     SET l.lesson_title = ?, l.lesson_description = ?, l.lesson_date = ?, l.class_id = ?,
+                         l.youtube_link = ?, l.pdf_url = ?, l.image_url = ?
+                     WHERE l.lesson_id = ? AND c.main_teacher_id = ?'
+                );
                 $stmt->execute([
                     $title,
                     $description === '' ? null : $description,
@@ -127,86 +100,93 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
                     $pdfUrl === '' ? null : $pdfUrl,
                     $imageUrl === '' ? null : $imageUrl,
                     $lessonId,
-                    $teacherId
+                    $teacherId,
                 ]);
-                lessonRedirect($basePath, ['page' => $returnPage, 'class_id' => $returnClass, 'search' => $returnSearch], 'updated');
-            } else {
-                $message = 'Invalid class selection.';
-                $messageType = 'error';
+                set_flash('success', 'Lesson updated.');
             }
-        } catch (PDOException $e) {
-            error_log('Teacher lesson update failed: ' . $e->getMessage());
-            $message = 'Unable to update lesson.';
-            $messageType = 'error';
+        } catch (PDOException $ex) {
+            error_log('Teacher lesson save failed: ' . $ex->getMessage());
+            set_flash('error', 'Unable to save lesson.');
         }
+        redirect_to($backUrl);
+    }
+
+    if ($action === 'delete') {
+        $lessonId = (int)($_POST['lesson_id'] ?? 0);
+        if ($lessonId > 0) {
+            try {
+                $pdo->beginTransaction();
+                if (table_exists($pdo, 'lesson_progress')) {
+                    $pdo->prepare(
+                        'DELETE lp FROM lesson_progress lp
+                         JOIN lessons l ON l.lesson_id = lp.lesson_id
+                         JOIN classes c ON c.class_id = l.class_id
+                         WHERE l.lesson_id = ? AND c.main_teacher_id = ?'
+                    )->execute([$lessonId, $teacherId]);
+                }
+                $stmt = $pdo->prepare(
+                    'DELETE l FROM lessons l JOIN classes c ON c.class_id = l.class_id
+                     WHERE l.lesson_id = ? AND c.main_teacher_id = ?'
+                );
+                $stmt->execute([$lessonId, $teacherId]);
+                $pdo->commit();
+                set_flash('success', 'Lesson deleted.');
+            } catch (PDOException $ex) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                error_log('Teacher lesson delete failed: ' . $ex->getMessage());
+                set_flash('error', 'Unable to delete lesson.');
+            }
+        }
+        redirect_to($backUrl);
     }
 }
 
-// delete lesson
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delete') {
-    $lessonId = (int)($_POST['lesson_id'] ?? 0);
-    $returnPage = (int)($_POST['return_page'] ?? 1);
-    $returnClass = (int)($_POST['return_class_id'] ?? 0);
-    $returnSearch = trim($_POST['return_search'] ?? '');
-    if ($lessonId > 0) {
-        try {
-            $stmt = $pdo->prepare("
-                DELETE l FROM Lessons l
-                JOIN Classes c ON c.class_id = l.class_id
-                WHERE l.lesson_id = ? AND c.main_teacher_id = ?
-            ");
-            $stmt->execute([$lessonId, $teacherId]);
-            lessonRedirect($basePath, ['page' => $returnPage, 'class_id' => $returnClass, 'search' => $returnSearch], 'deleted');
-        } catch (PDOException $e) {
-            error_log('Teacher lesson delete failed: ' . $e->getMessage());
-            $message = 'Unable to delete lesson.';
-            $messageType = 'error';
-        }
-    }
-}
-
-// list lessons
+$flash = get_flash();
 $lessons = [];
 try {
-    $where = " WHERE c.main_teacher_id = :teacher_id ";
-    $params = ['teacher_id' => $teacherId];
+    $where = ' WHERE c.main_teacher_id = :teacher_id ';
+    $params = [':teacher_id' => $teacherId];
     if ($filterClassId > 0) {
-        $where .= " AND c.class_id = :class_id ";
-        $params['class_id'] = $filterClassId;
+        $where .= ' AND c.class_id = :class_id ';
+        $params[':class_id'] = $filterClassId;
     }
     if ($search !== '') {
-        $where .= " AND (l.lesson_title LIKE :search OR l.lesson_description LIKE :search) ";
-        $params['search'] = '%' . $search . '%';
+        $where .= ' AND (l.lesson_title LIKE :s1 OR COALESCE(l.lesson_description, "") LIKE :s2) ';
+        $like = '%' . $search . '%';
+        $params[':s1'] = $like;
+        $params[':s2'] = $like;
     }
 
-    $countStmt = $pdo->prepare("
-        SELECT COUNT(*)
-        FROM Lessons l
-        JOIN Classes c ON c.class_id = l.class_id
-        $where
-    ");
-    $countStmt->execute($params);
+    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM lessons l JOIN classes c ON c.class_id = l.class_id {$where}");
+    foreach ($params as $key => $val) {
+        $countStmt->bindValue($key, $val, is_int($val) ? PDO::PARAM_INT : PDO::PARAM_STR);
+    }
+    $countStmt->execute();
     $totalRows = (int)$countStmt->fetchColumn();
     $totalPages = max(1, (int)ceil($totalRows / $perPage));
-    if ($page > $totalPages) $page = $totalPages;
+    $page = clamp_page($page, $totalPages);
+    $offset = ($page - 1) * $perPage;
 
-    $stmt = $pdo->prepare("
-        SELECT l.lesson_id, l.lesson_title, l.lesson_description, l.lesson_date, l.youtube_link, l.pdf_url, l.image_url, c.class_id, c.class_name, c.year
-        FROM Lessons l
-        JOIN Classes c ON c.class_id = l.class_id
-        $where
-        ORDER BY l.lesson_id DESC
-        LIMIT :limit OFFSET :offset
-    ");
-    foreach ($params as $key => $value) {
-        $stmt->bindValue(':' . $key, $value);
+    $stmt = $pdo->prepare(
+        "SELECT l.lesson_id, l.lesson_title, l.lesson_description, l.lesson_date,
+                l.youtube_link, l.pdf_url, l.image_url, c.class_id, c.class_name, c.year
+         FROM lessons l
+         JOIN classes c ON c.class_id = l.class_id
+         {$where}
+         ORDER BY l.lesson_id DESC
+         LIMIT :limit OFFSET :offset"
+    );
+    foreach ($params as $key => $val) {
+        $stmt->bindValue($key, $val, is_int($val) ? PDO::PARAM_INT : PDO::PARAM_STR);
     }
     $stmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
-    $stmt->bindValue(':offset', ($page - 1) * $perPage, PDO::PARAM_INT);
+    $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
     $stmt->execute();
     $lessons = $stmt->fetchAll(PDO::FETCH_ASSOC);
-} catch (PDOException $e) {
-    error_log('Teacher lessons list failed: ' . $e->getMessage());
+} catch (PDOException $ex) {
+    error_log('Teacher lessons list failed: ' . $ex->getMessage());
 }
 
 $pageTitle = 'Lessons';
@@ -219,62 +199,43 @@ include __DIR__ . '/layout/sidebar.php';
                 <div class="muted" style="font-size:13px; margin-bottom:4px;">Classes / Lessons</div>
                 <h1 style="margin:0;">Lessons</h1>
             </div>
-            <a class="button" href="<?php echo htmlspecialchars($basePath . '/teacher/manage-class.php'); ?>">Back to Classes</a>
+            <a class="button" href="<?php echo e($basePath . '/teacher/manage-class.php'); ?>">Back to Classes</a>
         </div>
 
-        <?php if (isset($_GET['created'])): ?>
-            <div class="card" id="flash-msg" style="background:#ecfdf3; color:#15803d; border:1px solid #d1fae5; margin-bottom:12px;">
-                Lesson created.
+        <?php if ($flash): ?>
+            <div class="flash <?php echo $flash['type'] === 'success' ? 'flash-success' : 'flash-error'; ?>" data-flash>
+                <?php echo e($flash['message']); ?>
             </div>
-        <?php elseif (isset($_GET['updated'])): ?>
-            <div class="card" id="flash-msg" style="background:#ecfdf3; color:#15803d; border:1px solid #d1fae5; margin-bottom:12px;">
-                Lesson updated.
-            </div>
-        <?php elseif (isset($_GET['deleted'])): ?>
-            <div class="card" id="flash-msg" style="background:#ecfdf3; color:#15803d; border:1px solid #d1fae5; margin-bottom:12px;">
-                Lesson deleted.
-            </div>
-        <?php elseif ($message !== ''): ?>
-            <div class="card" id="flash-msg" style="background:<?php echo $messageType === 'error' ? '#fef2f2' : '#ecfdf3'; ?>; color:<?php echo $messageType === 'error' ? '#b91c1c' : '#15803d'; ?>; border:1px solid <?php echo $messageType === 'error' ? '#fee2e2' : '#d1fae5'; ?>; margin-bottom:12px;">
-                <?php echo htmlspecialchars($message); ?>
-            </div>
-        <?php endif; ?>
-        <?php if (isset($_GET['created']) || isset($_GET['updated']) || isset($_GET['deleted']) || $message !== ''): ?>
-            <script>
-                setTimeout(function () {
-                    var el = document.getElementById('flash-msg');
-                    if (el) el.style.display = 'none';
-                }, 3000);
-            </script>
         <?php endif; ?>
 
         <div class="card" style="margin-bottom:14px;">
             <h2 style="margin-top:0;">Create Lesson</h2>
-            <form method="post" style="display:grid; gap:10px; max-width:640px;">
+            <form method="post" action="<?php echo e($lessonUrl()); ?>" style="display:grid; gap:10px; max-width:640px;">
+                <?php echo csrf_field(); ?>
                 <input type="hidden" name="action" value="create">
                 <input type="hidden" name="return_page" value="<?php echo (int)$page; ?>">
                 <input type="hidden" name="return_class_id" value="<?php echo (int)$filterClassId; ?>">
-                <input type="hidden" name="return_search" value="<?php echo htmlspecialchars($search); ?>">
+                <input type="hidden" name="return_search" value="<?php echo e($search); ?>">
                 <div>
                     <label class="muted" style="font-size:12px;">Lesson Title</label>
-                    <input name="lesson_title" type="text" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                    <input name="lesson_title" type="text" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
                 </div>
                 <div>
                     <label class="muted" style="font-size:12px;">Description (optional)</label>
-                    <textarea name="lesson_description" rows="3" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;"></textarea>
+                    <textarea name="lesson_description" rows="3" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;"></textarea>
                 </div>
                 <div style="display:grid; gap:10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
                     <div>
                         <label class="muted" style="font-size:12px;">Lesson Date</label>
-                        <input name="lesson_date" type="date" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                        <input name="lesson_date" type="date" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
                     </div>
                     <div>
                         <label class="muted" style="font-size:12px;">Class</label>
-                        <select name="class_id" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                        <select name="class_id" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
                             <option value="">Select a class</option>
                             <?php foreach ($classOptions as $opt): ?>
-                                <option value="<?php echo (int)$opt['class_id']; ?>">
-                                    <?php echo htmlspecialchars($opt['class_name'] . ' - Year ' . $opt['year']); ?>
+                                <option value="<?php echo (int)$opt['class_id']; ?>" <?php echo $filterClassId === (int)$opt['class_id'] ? 'selected' : ''; ?>>
+                                    <?php echo e($opt['class_name'] . ' - Year ' . $opt['year']); ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
@@ -282,19 +243,19 @@ include __DIR__ . '/layout/sidebar.php';
                 </div>
                 <div style="display:grid; gap:10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
                     <div>
-                        <label class="muted" style="font-size:12px;">YouTube Link (optional)</label>
-                        <input name="youtube_link" type="url" placeholder="https://" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                        <label class="muted" style="font-size:12px;">YouTube Link (optional, http/https)</label>
+                        <input name="youtube_link" type="url" placeholder="https://" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
                     </div>
                     <div>
-                        <label class="muted" style="font-size:12px;">PDF URL (optional)</label>
-                        <input name="pdf_url" type="url" placeholder="https://" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                        <label class="muted" style="font-size:12px;">PDF URL (optional, http/https)</label>
+                        <input name="pdf_url" type="url" placeholder="https://" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
                     </div>
                 </div>
                 <div>
-                    <label class="muted" style="font-size:12px;">Image URL (optional)</label>
-                    <input name="image_url" type="url" placeholder="https://" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                    <label class="muted" style="font-size:12px;">Image URL (optional, http/https)</label>
+                    <input name="image_url" type="url" placeholder="https://" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
                 </div>
-                <button type="submit" class="button" style="width:max-content; background:#4f46e5;">Create</button>
+                <button type="submit" class="button" style="width:max-content;">Create</button>
             </form>
         </div>
 
@@ -307,77 +268,67 @@ include __DIR__ . '/layout/sidebar.php';
                         <option value="">All classes</option>
                         <?php foreach ($classOptions as $opt): ?>
                             <option value="<?php echo (int)$opt['class_id']; ?>" <?php echo $filterClassId === (int)$opt['class_id'] ? 'selected' : ''; ?>>
-                                <?php echo htmlspecialchars($opt['class_name'] . ' - Year ' . $opt['year']); ?>
+                                <?php echo e($opt['class_name'] . ' - Year ' . $opt['year']); ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
                 </div>
                 <div>
                     <label class="muted" style="font-size:12px;">Search</label>
-                    <input type="text" name="search" value="<?php echo htmlspecialchars($search); ?>" placeholder="Search title or description" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                    <input type="text" name="search" value="<?php echo e($search); ?>" placeholder="Search title or description" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
                 </div>
                 <div style="display:flex; gap:8px; align-items:center;">
-                    <button type="submit" class="button" style="background:#4f46e5;">Apply</button>
-                    <a class="button" href="<?php echo htmlspecialchars($basePath . '/teacher/lessons.php'); ?>" style="background:#6b7280;">Reset</a>
+                    <button type="submit" class="button">Apply</button>
+                    <a class="button" href="<?php echo e($basePath . '/teacher/lessons.php'); ?>" style="background:#6b7280;">Reset</a>
                 </div>
             </form>
             <?php if (!empty($lessons)): ?>
                 <div style="overflow-x:auto;">
                     <table>
-                        <thead>
-                            <tr>
-                                <th>Lesson</th>
-                                <th>Class</th>
-                                <th>Date</th>
-                                <th>Links</th>
-                                <th>Actions</th>
-                            </tr>
-                        </thead>
+                        <thead><tr><th>Lesson</th><th>Class</th><th>Date</th><th>Links</th><th>Actions</th></tr></thead>
                         <tbody>
                             <?php foreach ($lessons as $l): ?>
+                                <?php
+                                    $ytHref = safe_url($l['youtube_link'] ?? null, $basePath, false);
+                                    $pdfHref = safe_url($l['pdf_url'] ?? null, $basePath, true);
+                                    $imgHref = safe_url($l['image_url'] ?? null, $basePath, true);
+                                ?>
                                 <tr>
                                     <td>
-                                        <strong><?php echo htmlspecialchars($l['lesson_title']); ?></strong><br>
-                                        <span class="muted"><?php echo htmlspecialchars($l['lesson_description'] ?: '-'); ?></span>
+                                        <strong><?php echo e($l['lesson_title']); ?></strong><br>
+                                        <span class="muted"><?php echo e($l['lesson_description'] ?: '-'); ?></span>
                                     </td>
-                                    <td><?php echo htmlspecialchars($l['class_name'] . ' - Year ' . $l['year']); ?></td>
-                                    <td><?php echo htmlspecialchars($l['lesson_date']); ?></td>
+                                    <td><?php echo e($l['class_name'] . ' - Year ' . $l['year']); ?></td>
+                                    <td><?php echo e($l['lesson_date']); ?></td>
                                     <td>
-                                        <?php if (!empty($l['youtube_link'])): ?>
-                                            <a href="<?php echo htmlspecialchars($l['youtube_link']); ?>" target="_blank" rel="noopener">YouTube</a>
-                                        <?php else: ?>
-                                            <span class="muted">-</span>
-                                        <?php endif; ?>
-                                        <?php if (!empty($l['pdf_url'])): ?>
-                                            <span class="muted"> | </span>
-                                            <a href="<?php echo htmlspecialchars($l['pdf_url']); ?>" target="_blank" rel="noopener">PDF</a>
-                                        <?php endif; ?>
-                                        <?php if (!empty($l['image_url'])): ?>
-                                            <span class="muted"> | </span>
-                                            <a href="<?php echo htmlspecialchars($l['image_url']); ?>" target="_blank" rel="noopener">Image</a>
-                                        <?php endif; ?>
+                                        <?php $linksRendered = []; ?>
+                                        <?php if ($ytHref !== null) $linksRendered[] = '<a href="' . e($ytHref) . '" target="_blank" rel="noopener">YouTube</a>'; ?>
+                                        <?php if ($pdfHref !== null) $linksRendered[] = '<a href="' . e($pdfHref) . '" target="_blank" rel="noopener">PDF</a>'; ?>
+                                        <?php if ($imgHref !== null) $linksRendered[] = '<a href="' . e($imgHref) . '" target="_blank" rel="noopener">Image</a>'; ?>
+                                        <?php echo $linksRendered ? implode(' | ', $linksRendered) : '<span class="muted">-</span>'; ?>
                                     </td>
-                                    <td>
+                                    <td style="white-space:nowrap;">
                                         <button
                                             type="button"
                                             class="button js-edit-lesson"
                                             style="padding:6px 10px; background:#0ea5e9;"
                                             data-id="<?php echo (int)$l['lesson_id']; ?>"
-                                            data-title="<?php echo htmlspecialchars($l['lesson_title'], ENT_QUOTES); ?>"
-                                            data-description="<?php echo htmlspecialchars($l['lesson_description'] ?? '', ENT_QUOTES); ?>"
-                                            data-date="<?php echo htmlspecialchars($l['lesson_date']); ?>"
+                                            data-title="<?php echo e($l['lesson_title']); ?>"
+                                            data-description="<?php echo e($l['lesson_description'] ?? ''); ?>"
+                                            data-date="<?php echo e($l['lesson_date']); ?>"
                                             data-class-id="<?php echo (int)$l['class_id']; ?>"
-                                            data-youtube="<?php echo htmlspecialchars($l['youtube_link'] ?? '', ENT_QUOTES); ?>"
-                                            data-pdf="<?php echo htmlspecialchars($l['pdf_url'] ?? '', ENT_QUOTES); ?>"
-                                            data-image="<?php echo htmlspecialchars($l['image_url'] ?? '', ENT_QUOTES); ?>"
+                                            data-youtube="<?php echo e($l['youtube_link'] ?? ''); ?>"
+                                            data-pdf="<?php echo e($l['pdf_url'] ?? ''); ?>"
+                                            data-image="<?php echo e($l['image_url'] ?? ''); ?>"
                                         >Edit</button>
-                                        <form method="post" style="display:inline;" onsubmit="return confirm('Delete this lesson?');">
+                                        <form method="post" action="<?php echo e($lessonUrl()); ?>" style="display:inline;" onsubmit="return confirm('Delete this lesson?');">
+                                            <?php echo csrf_field(); ?>
                                             <input type="hidden" name="action" value="delete">
                                             <input type="hidden" name="lesson_id" value="<?php echo (int)$l['lesson_id']; ?>">
                                             <input type="hidden" name="return_page" value="<?php echo (int)$page; ?>">
                                             <input type="hidden" name="return_class_id" value="<?php echo (int)$filterClassId; ?>">
-                                            <input type="hidden" name="return_search" value="<?php echo htmlspecialchars($search); ?>">
-                                            <button type="submit" class="button" style="padding:6px 10px; background:#ef4444;">Delete</button>
+                                            <input type="hidden" name="return_search" value="<?php echo e($search); ?>">
+                                            <button type="submit" class="button button-danger" style="padding:6px 10px;">Delete</button>
                                         </form>
                                     </td>
                                 </tr>
@@ -391,23 +342,12 @@ include __DIR__ . '/layout/sidebar.php';
         </div>
 
         <?php if ($totalPages > 1): ?>
-            <?php
-                $filterQuery = [];
-                if ($filterClassId > 0) $filterQuery['class_id'] = $filterClassId;
-                if ($search !== '') $filterQuery['search'] = $search;
-                $filterQueryString = http_build_query($filterQuery);
-                $filterQueryString = $filterQueryString !== '' ? '&' . $filterQueryString : '';
-            ?>
             <div class="card" style="margin-top:14px;">
-                <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
-                    <?php $prev = max(1, $page - 1); $next = min($totalPages, $page + 1); ?>
-                    <a class="button" style="background:#e5e7eb; color:#111827;" href="<?php echo htmlspecialchars($basePath . '/teacher/lessons.php?page=' . $prev . $filterQueryString); ?>">Prev</a>
-                    <?php for ($p = 1; $p <= $totalPages; $p++): ?>
-                        <a class="button" style="<?php echo $p === $page ? 'background:#4f46e5;' : 'background:#e5e7eb; color:#111827;'; ?>" href="<?php echo htmlspecialchars($basePath . '/teacher/lessons.php?page=' . $p . $filterQueryString); ?>"><?php echo $p; ?></a>
-                        <?php if ($p >= 5 && $p < $totalPages) { echo '<span class="muted" style="padding:6px 4px;">...</span>'; $p = $totalPages - 1; } ?>
-                    <?php endfor; ?>
-                    <a class="button" style="background:#e5e7eb; color:#111827;" href="<?php echo htmlspecialchars($basePath . '/teacher/lessons.php?page=' . $next . $filterQueryString); ?>">Next</a>
-                </div>
+                <?php
+                    echo render_pagination($page, $totalPages, static function (int $p) use ($lessonUrl): string {
+                        return $lessonUrl(['page' => $p]);
+                    });
+                ?>
             </div>
         <?php endif; ?>
     </main>
@@ -418,32 +358,33 @@ include __DIR__ . '/layout/sidebar.php';
                 <h3 style="margin:0;">Edit Lesson</h3>
                 <button type="button" class="button js-close-lesson-modal" style="background:#6b7280;">Close</button>
             </div>
-            <form method="post" style="display:grid; gap:10px;">
+            <form method="post" action="<?php echo e($lessonUrl()); ?>" style="display:grid; gap:10px;">
+                <?php echo csrf_field(); ?>
                 <input type="hidden" name="action" value="update">
                 <input type="hidden" name="lesson_id" id="edit-lesson-id" value="">
                 <input type="hidden" name="return_page" value="<?php echo (int)$page; ?>">
                 <input type="hidden" name="return_class_id" value="<?php echo (int)$filterClassId; ?>">
-                <input type="hidden" name="return_search" value="<?php echo htmlspecialchars($search); ?>">
+                <input type="hidden" name="return_search" value="<?php echo e($search); ?>">
                 <div>
                     <label class="muted" style="font-size:12px;">Lesson Title</label>
-                    <input name="lesson_title" id="edit-lesson-title" type="text" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                    <input name="lesson_title" id="edit-lesson-title" type="text" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
                 </div>
                 <div>
                     <label class="muted" style="font-size:12px;">Description (optional)</label>
-                    <textarea name="lesson_description" id="edit-lesson-description" rows="3" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;"></textarea>
+                    <textarea name="lesson_description" id="edit-lesson-description" rows="3" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;"></textarea>
                 </div>
                 <div style="display:grid; gap:10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
                     <div>
                         <label class="muted" style="font-size:12px;">Lesson Date</label>
-                        <input name="lesson_date" id="edit-lesson-date" type="date" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                        <input name="lesson_date" id="edit-lesson-date" type="date" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
                     </div>
                     <div>
                         <label class="muted" style="font-size:12px;">Class</label>
-                        <select name="class_id" id="edit-lesson-class" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                        <select name="class_id" id="edit-lesson-class" required style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
                             <option value="">Select a class</option>
                             <?php foreach ($classOptions as $opt): ?>
                                 <option value="<?php echo (int)$opt['class_id']; ?>">
-                                    <?php echo htmlspecialchars($opt['class_name'] . ' - Year ' . $opt['year']); ?>
+                                    <?php echo e($opt['class_name'] . ' - Year ' . $opt['year']); ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
@@ -452,19 +393,19 @@ include __DIR__ . '/layout/sidebar.php';
                 <div style="display:grid; gap:10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
                     <div>
                         <label class="muted" style="font-size:12px;">YouTube Link (optional)</label>
-                        <input name="youtube_link" id="edit-lesson-youtube" type="url" placeholder="https://" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                        <input name="youtube_link" id="edit-lesson-youtube" type="url" placeholder="https://" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
                     </div>
                     <div>
                         <label class="muted" style="font-size:12px;">PDF URL (optional)</label>
-                        <input name="pdf_url" id="edit-lesson-pdf" type="url" placeholder="https://" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                        <input name="pdf_url" id="edit-lesson-pdf" type="url" placeholder="https://" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
                     </div>
                 </div>
                 <div>
                     <label class="muted" style="font-size:12px;">Image URL (optional)</label>
-                    <input name="image_url" id="edit-lesson-image" type="url" placeholder="https://" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px;">
+                    <input name="image_url" id="edit-lesson-image" type="url" placeholder="https://" style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; box-sizing:border-box;">
                 </div>
                 <div style="display:flex; gap:8px;">
-                    <button type="submit" class="button" style="background:#4f46e5;">Save</button>
+                    <button type="submit" class="button">Save</button>
                     <button type="button" class="button js-close-lesson-modal" style="background:#6b7280;">Cancel</button>
                 </div>
             </form>
@@ -475,33 +416,19 @@ include __DIR__ . '/layout/sidebar.php';
         var modal = document.getElementById('editLessonModal');
         var closeBtns = Array.prototype.slice.call(document.querySelectorAll('.js-close-lesson-modal'));
         var editButtons = Array.prototype.slice.call(document.querySelectorAll('.js-edit-lesson'));
-        var idInput = document.getElementById('edit-lesson-id');
-        var titleInput = document.getElementById('edit-lesson-title');
-        var descInput = document.getElementById('edit-lesson-description');
-        var dateInput = document.getElementById('edit-lesson-date');
-        var classSelect = document.getElementById('edit-lesson-class');
-        var youtubeInput = document.getElementById('edit-lesson-youtube');
-        var pdfInput = document.getElementById('edit-lesson-pdf');
-        var imageInput = document.getElementById('edit-lesson-image');
-
         function openModal(data){
             if (!modal) return;
-            if (idInput) idInput.value = data.id || '';
-            if (titleInput) titleInput.value = data.title || '';
-            if (descInput) descInput.value = data.description || '';
-            if (dateInput) dateInput.value = data.date || '';
-            if (classSelect) classSelect.value = data.classId || '';
-            if (youtubeInput) youtubeInput.value = data.youtube || '';
-            if (pdfInput) pdfInput.value = data.pdf || '';
-            if (imageInput) imageInput.value = data.image || '';
+            document.getElementById('edit-lesson-id').value = data.id || '';
+            document.getElementById('edit-lesson-title').value = data.title || '';
+            document.getElementById('edit-lesson-description').value = data.description || '';
+            document.getElementById('edit-lesson-date').value = data.date || '';
+            document.getElementById('edit-lesson-class').value = data.classId || '';
+            document.getElementById('edit-lesson-youtube').value = data.youtube || '';
+            document.getElementById('edit-lesson-pdf').value = data.pdf || '';
+            document.getElementById('edit-lesson-image').value = data.image || '';
             modal.style.display = 'flex';
         }
-
-        function closeModal(){
-            if (!modal) return;
-            modal.style.display = 'none';
-        }
-
+        function closeModal(){ if (modal) modal.style.display = 'none'; }
         editButtons.forEach(function(btn){
             btn.addEventListener('click', function(){
                 openModal({
@@ -516,16 +443,8 @@ include __DIR__ . '/layout/sidebar.php';
                 });
             });
         });
-
-        closeBtns.forEach(function(btn){
-            btn.addEventListener('click', closeModal);
-        });
-
-        if (modal) {
-            modal.addEventListener('click', function(evt){
-                if (evt.target === modal) closeModal();
-            });
-        }
+        closeBtns.forEach(function(btn){ btn.addEventListener('click', closeModal); });
+        if (modal) modal.addEventListener('click', function(evt){ if (evt.target === modal) closeModal(); });
     })();
     </script>
 <?php include __DIR__ . '/layout/footer.php'; ?>
